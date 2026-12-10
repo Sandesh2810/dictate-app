@@ -156,6 +156,16 @@
         </span>
       </label>
 
+      <label class="field" style="display:flex; gap:8px; align-items:baseline; font-weight:600">
+        <input type="checkbox" id="micready">
+        <span>Keep the microphone ready
+          <span class="help" style="display:block">Dictation starts the instant you press the key, and
+            catches a word said right as you press it. The microphone stays open while Dictate runs, so
+            Windows shows its microphone icon in the taskbar. Until you press the key, Dictate keeps
+            only the last split second in memory, and never saves or sends it.</span>
+        </span>
+      </label>
+
       <div class="actions">
         <button type="submit" id="save">Save</button>
         <span id="msg" role="status"></span>
@@ -306,6 +316,7 @@
       l.append(r, document.createTextNode(s.label)); $("styles").append(l);
     }
     $("autostart").checked = d.autostart;
+    $("micready").checked = !!d.settings.mic_ready;
     if (!d.installed) $("autostarthelp").textContent =
       "This is a development build: turn this on in the installed app instead.";
     renderKeys(d.api_keys || []);
@@ -359,7 +370,7 @@
     $("save").disabled = true; $("msg").className = ""; $("msg").textContent = "Saving…";
     try {
       const label = await invoke("save_settings", {
-        settings: { key: $("key").value, shortcut: $("shortcut").value, style },
+        settings: { key: $("key").value, shortcut: $("shortcut").value, style, mic_ready: $("micready").checked },
         words: $("words").value,
         autostart: $("autostart").checked,
       });

@@ -119,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     system_setup(app)
 
     app.events.put(("call", app.start_engine, None))  # the first dictation should not wait for it
+    app.events.put(("call", lambda: app.apply_mic(app.settings), None))
     warning = app.settings_warning
     old = other_copies()
     if old:
@@ -138,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
     app.hook.stop()
     if app.recorder:
         app.recorder.stop()
+    app.close_mic()
     window = web.find_window()
     if window:
         W.PostMessageW(window, W.WM_CLOSE, 0, 0)

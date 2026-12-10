@@ -32,6 +32,7 @@ class Settings:
     key: str = "ctrlalt"                 # from keys.CHOICES ("off" for none)
     shortcut: str = "ctrl+shift+space"   # regular shortcut; "" for none
     style: str = "grammar"               # from STYLES
+    mic_ready: bool = False              # keep the microphone open for an instant start
 
     def validate(self) -> None:
         combo = keys.parse_key(self.key)
@@ -70,7 +71,8 @@ def load(path: Path) -> tuple[Settings, str | None]:
     except (OSError, ValueError):
         return Settings(), f"{path} could not be used; default settings loaded"
     try:
-        known = {k: str(v) for k, v in raw.items() if k in Settings.__dataclass_fields__}
+        known = {k: (v is True or str(v).lower() == "true") if k == "mic_ready" else str(v)
+                 for k, v in raw.items() if k in Settings.__dataclass_fields__}
         s = Settings(**known)
         s.validate()
         return s, None

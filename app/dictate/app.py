@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import autostart, engine, history, keys, keystore, paste
 from . import settings as cfg
-from .audio import RATE, Recorder
+from .audio import RATE, Recorder, WarmMic
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +53,7 @@ class App:
         self.pastes: queue.Queue = queue.Queue()
         self.press = keys.PressLogic(0.25)
         self.recorder: Recorder | None = None
+        self.warm: WarmMic | None = None   # the microphone kept open (Settings: keep it ready)
         self.clock: Clock | None = None
         self.in_flight = False
         self.last_interim = ""
@@ -233,7 +234,12 @@ class App:
             return
         self.engine.send(engine.frame(b"S", json.dumps({"sample_rate": RATE}).encode()))
         try:
-            self.recorder = Recorder(lambda pcm: self.engine.send(engine.frame(b"A", pcm)))
+            send = lambda pcm: self.engine.send(engine.frame(b"A", pcm))
+            if self.warm and self.warm.alive():
+                self.recorder = self.warm.tap(send)  # already open: no wait
+            else:
+                self.recorder = Recorder(send)
+                self.refresh_mic()  # the kept-open microphone went quiet (sleep, unplugged)
         except OSError as e:
             self.engine.send(engine.frame(b"C"))
             self.press.reset()
@@ -253,6 +259,7 @@ class App:
         rec.stop()  # every audio frame has been sent once this returns
         self.clock = None
         self.engine.send(engine.frame(b"E"))
+        self.refresh_mic()
         self.status("working", "transcribing")
         self.bar("working", "Fixing grammar…")
 
@@ -260,6 +267,7 @@ class App:
         rec, self.recorder = self.recorder, None
         if rec is not None:
             rec.stop()
+            self.refresh_mic()
             self.clock = None
             self.in_flight = False
             self.engine.send(engine.frame(b"C"))
@@ -338,10 +346,43 @@ class App:
         if self.ui:
             self.ui.set_tooltip(f"Dictate: hold {s.label()} to talk")
 
+    def apply_mic(self, s: cfg.Settings) -> None:
+        """Open or close the kept-ready microphone to match the setting."""
+        if s.mic_ready and self.warm is None:
+            try:
+                self.warm = WarmMic()
+                log.info("microphone kept ready")
+            except OSError as e:
+                log.warning("could not keep the microphone ready: %s", e)
+        elif not s.mic_ready and self.warm is not None:
+            warm, self.warm = self.warm, None
+            warm.close()
+            log.info("microphone released")
+
+    def refresh_mic(self) -> None:
+        """Reopen the kept-ready microphone in the background, to follow a change of default
+        microphone or recover after sleep, without a moment where it is closed."""
+        warm = self.warm
+        if warm is None:
+            return
+
+        def run():
+            try:
+                warm.refresh()
+            except OSError as e:
+                log.warning("could not reopen the microphone: %s", e)
+        threading.Thread(target=run, name="mic-refresh", daemon=True).start()
+
+    def close_mic(self) -> None:
+        if self.warm is not None:
+            warm, self.warm = self.warm, None
+            warm.close()
+
     def save_settings(self, settings: dict, words: str, autostart_on: bool) -> str:
         new = cfg.Settings(key=str(settings.get("key", "")).strip(),
                            shortcut=str(settings.get("shortcut", "")).strip().lower(),
-                           style=str(settings.get("style", "")))
+                           style=str(settings.get("style", "")),
+                           mic_ready=settings.get("mic_ready") is True)
         new.validate()
         if self.recorder:
             raise ValueError("finish the current dictation first")
@@ -359,6 +400,7 @@ class App:
         self.press.reset()
         self.settings = new
         self.apply_keys(new)
+        self.apply_mic(new)
         if words_changed or new.style != old.style:
             # the engine reads the style and word list when it starts: restart it now
             self.engine.args = self.engine_args(new)

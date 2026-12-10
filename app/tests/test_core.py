@@ -198,6 +198,84 @@ class SettingsTest(unittest.TestCase):
         self.assertTrue(cfg.read_words(fresh).startswith("#"))
 
 
+class MicReadySettingTest(unittest.TestCase):
+    def test_off_by_default_and_saved(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "settings.json"
+            self.assertFalse(cfg.load(p)[0].mic_ready)
+            p.write_text(json.dumps({"key": "ctrlalt", "style": "grammar"}))  # an older file
+            self.assertFalse(cfg.load(p)[0].mic_ready)
+            cfg.save(p, cfg.Settings(mic_ready=True))
+            self.assertIs(cfg.load(p)[0].mic_ready, True)
+            p.write_text(json.dumps({"mic_ready": "false"}))
+            self.assertIs(cfg.load(p)[0].mic_ready, False)
+
+
+class WarmMicTest(unittest.TestCase):
+    """The kept-ready microphone, with a fake microphone that we feed by hand."""
+
+    class FakeRec:
+        opened = []
+
+        def __init__(self, on_audio):
+            self.on_audio, self.level, self.stopped = on_audio, 0.4, False
+            WarmMicTest.FakeRec.opened.append(self)
+
+        def stop(self):
+            self.stopped = True
+
+    def setUp(self):
+        from dictate.audio import PREROLL_CHUNKS, WarmMic
+        self.FakeRec.opened = []
+        self.n = PREROLL_CHUNKS
+        self.mic = WarmMic(self.FakeRec)
+        self.feed = self.FakeRec.opened[0].on_audio
+
+    def test_keeps_only_a_short_lead_in_until_a_dictation_starts(self):
+        for i in range(20):
+            self.feed(bytes([i]))
+        got = []
+        tap = self.mic.tap(got.append)
+        self.assertEqual(got, [bytes([i]) for i in range(20 - self.n, 20)])
+        self.feed(b"live")
+        self.assertEqual(got[-1], b"live")
+        tap.paused = True
+        self.feed(b"while paused")
+        self.assertEqual(got[-1], b"live")
+        self.assertEqual(tap.level, 0.0)
+        tap.paused = False
+        self.assertEqual(tap.level, 0.4)
+
+    def test_stop_waits_for_the_chunk_being_recorded_then_nothing_more(self):
+        import threading
+        got = []
+        tap = self.mic.tap(got.append)
+        threading.Timer(0.02, lambda: self.feed(b"last words")).start()
+        tap.stop()
+        self.assertEqual(got, [b"last words"])
+        self.feed(b"after")
+        self.assertEqual(got, [b"last words"])
+        got2 = []
+        self.mic.tap(got2.append)  # the next dictation starts with the lead-in, not old audio
+        self.assertEqual(got2, [b"after"])
+
+    def test_refresh_opens_the_new_one_before_closing_the_old(self):
+        old = self.FakeRec.opened[0]
+        self.mic.refresh()
+        self.assertEqual(len(self.FakeRec.opened), 2)
+        self.assertTrue(old.stopped)
+        self.assertFalse(self.FakeRec.opened[1].stopped)
+        self.mic.close()
+        self.assertTrue(self.FakeRec.opened[1].stopped)
+
+    def test_quiet_microphone_counts_as_not_alive(self):
+        self.assertTrue(self.mic.alive())
+        self.mic.last_audio -= 1
+        self.assertFalse(self.mic.alive())
+        self.feed(b"x")
+        self.assertTrue(self.mic.alive())
+
+
 class HistoryTest(unittest.TestCase):
     def setUp(self):
         self.p = Path(tempfile.mkdtemp()) / "history.jsonl"

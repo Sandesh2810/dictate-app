@@ -132,6 +132,31 @@ class AudioTest(unittest.TestCase):
         self.assertLess(total, RATE * 2 * 1.0)
         self.assertTrue(all(len(c) % 2 == 0 for c in got))
 
+    @unittest.skipUnless(os.environ.get("DICTATE_TEST_MIC") == "1" and waveInGetNumDevs() > 0,
+                         "opens the microphone: set DICTATE_TEST_MIC=1")
+    def test_kept_ready_microphone_starts_at_once(self):
+        from dictate.audio import PREROLL_CHUNKS, WarmMic
+        mic = WarmMic()
+        try:
+            time.sleep(0.6)  # it has been open a while, like between dictations
+            self.assertTrue(mic.alive())
+            got = []
+            t0 = time.perf_counter()
+            tap = mic.tap(got.append)
+            self.assertLess(time.perf_counter() - t0, 0.02)          # no wait for Windows
+            self.assertEqual(len(got), PREROLL_CHUNKS)               # the lead-in, at once
+            time.sleep(0.3)
+            tap.stop()
+            n = len(got)
+            time.sleep(0.15)
+            self.assertEqual(len(got), n)                            # nothing after stop()
+            self.assertGreaterEqual(n, PREROLL_CHUNKS + 5)
+            mic.refresh()
+            time.sleep(0.2)
+            self.assertTrue(mic.alive())
+        finally:
+            mic.close()
+
 
 if __name__ == "__main__":
     unittest.main()

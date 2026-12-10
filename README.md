@@ -35,6 +35,9 @@ Keys are stored encrypted in Windows Credential Manager and never shown again af
   bottom right of the screen, just above the clock, appears only while you dictate, with pause,
   finish and cancel buttons. After 10 seconds it shrinks to a small dot (click it for the full
   bar again).
+* **Keep the microphone ready** (Settings, off by default): dictation starts the instant you
+  press the key instead of after Windows opens the microphone (0.3 s or more). Windows then
+  shows its microphone icon while Dictate runs; nothing is saved or sent until you press the key.
 * Dictate lives in the tray (the hidden icons by the clock): **click** it for History,
   **right-click** for Settings and Quit.
 * **Tap** the key to talk hands-free; tap again to finish.

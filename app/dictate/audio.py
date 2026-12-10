@@ -6,6 +6,7 @@ from __future__ import annotations
 import ctypes
 import math
 import threading
+import time
 from array import array
 from ctypes import POINTER, Structure, byref, c_void_p, sizeof
 from ctypes import wintypes as w
@@ -126,3 +127,102 @@ class Recorder:
                 self.on_audio(ctypes.string_at(h.lpData, h.dwBytesRecorded))
             h.dwBytesRecorded = 0
             self._next = (self._next + 1) % BUFFERS
+
+
+# ------------------------------------------------------------------ microphone kept ready
+
+PREROLL_CHUNKS = 6  # 0.3 s kept from just before the key went down
+
+
+class WarmMic:
+    """The "keep the microphone ready" setting: the microphone stays open so a dictation starts
+    at once instead of waiting for Windows to open it (0.3 s or more). Between dictations the
+    audio is thrown away, except the last PREROLL_CHUNKS in memory, which a dictation starts
+    with so a word said right as the key goes down is kept. Nothing is saved or sent until
+    tap() hands the audio to a dictation."""
+
+    def __init__(self, open_recorder=Recorder):
+        self._open = open_recorder
+        self._lock = threading.Lock()
+        self._sink = None            # the current dictation's Tap, if any
+        self._pre: list[bytes] = []
+        self.last_audio = time.monotonic()
+        self._rec = self._open(self._on_audio)
+
+    def _on_audio(self, data: bytes) -> None:
+        with self._lock:
+            self.last_audio = time.monotonic()
+            tap = self._sink
+            if tap is None:
+                self._pre.append(data)
+                del self._pre[:-PREROLL_CHUNKS]
+                return
+        tap._deliver(data)
+
+    @property
+    def level(self) -> float:
+        return self._rec.level
+
+    def alive(self, quiet_s: float = 0.5) -> bool:
+        """False if no audio came for a while (microphone unplugged, or the PC slept)."""
+        return time.monotonic() - self.last_audio < quiet_s
+
+    def tap(self, on_audio) -> "Tap":
+        """Start handing audio to on_audio, beginning with the moments before this call."""
+        t = Tap(self, on_audio)
+        with self._lock:
+            for data in self._pre:
+                t._deliver(data)
+            self._pre = []
+            self._sink = t
+        return t
+
+    def _untap(self, t: "Tap") -> None:
+        with self._lock:
+            if self._sink is t:
+                self._sink = None
+
+    def refresh(self) -> None:
+        """Reopen the microphone (to follow a change of default microphone), with no gap:
+        the old one keeps running until the new one is open."""
+        new = self._open(self._on_audio)
+        with self._lock:
+            old, self._rec = self._rec, new
+        old.stop()
+
+    def close(self) -> None:
+        with self._lock:
+            self._sink = None
+        self._rec.stop()
+
+
+class Tap:
+    """One dictation's share of a WarmMic, used like a Recorder: paused, level, stop()."""
+
+    def __init__(self, mic: WarmMic, on_audio):
+        self.mic, self.on_audio = mic, on_audio
+        self.paused = False
+        self._got = threading.Event()
+        self._lock = threading.Lock()
+        self._closed = False
+
+    @property
+    def level(self) -> float:
+        return 0.0 if self.paused else self.mic.level
+
+    def _deliver(self, data: bytes) -> None:
+        with self._lock:  # never a chunk after stop() returned
+            if self._closed:
+                return
+            self._got.set()
+            if not self.paused:
+                self.on_audio(data)
+
+    def stop(self) -> None:
+        """Wait for the chunk being recorded now (it ends within CHUNK_MS), so the audio up
+        to this moment is handed over, then let go of the microphone's audio."""
+        self._got.clear()
+        self._got.wait(2 * CHUNK_MS / 1000)
+        with self._lock:
+            self._closed = True
+        self.mic._untap(self)
