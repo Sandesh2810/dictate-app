@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dictate bar</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
+               font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; user-select: none; cursor: default; }
+  body { display: flex; align-items: center; justify-content: center; }
+
+  .pill { position: relative; display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 12px 0 14px;
+          border-radius: 32px; color: #f4f6fb;
+          background: radial-gradient(120px 70px at 30px 50%, rgba(163,71,143,.28), transparent 70%),
+                      radial-gradient(260px 60px at 70% 50%, rgba(91,63,209,.30), transparent 70%),
+                      linear-gradient(135deg, #0d1020, #121529 55%, #0b0d1a);
+          box-shadow: 0 10px 28px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.08);
+          transition: opacity .35s ease; }
+
+  /* ---------- idle: small and faded, parked bottom-left */
+  body.idle .pill { height: 34px; gap: 8px; padding: 0 12px 0 8px; border-radius: 17px; opacity: .38; }
+  body.idle .pill:hover { opacity: .85; }
+  body.idle .active-only { display: none !important; }
+  body:not(.idle) .idle-only { display: none !important; }
+  .idle-label { font-size: 12px; font-weight: 600; color: #c7cbe0; white-space: nowrap;
+                max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+  body.idle .mic { width: 22px; height: 22px; }
+
+  .mic { width: 44px; height: 44px; flex: none; filter: drop-shadow(0 0 6px rgba(255,122,200,.55)) drop-shadow(0 0 14px rgba(140,120,255,.35)); }
+  .info { display: grid; gap: 4px; justify-items: start; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 10px; border-radius: 10px;
+           font-size: 10.5px; font-weight: 700; letter-spacing: 1.1px; color: #ff5a66;
+           background: rgba(58,16,22,.85); box-shadow: inset 0 0 0 1.5px #f0444f, 0 0 10px rgba(239,68,68,.35); }
+  .badge i { width: 7px; height: 7px; border-radius: 50%; background: #ff3b4a; box-shadow: 0 0 6px #ff3b4a; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .time { font-size: 21px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: .3px; }
+  body.paused .badge { color: #fbbf24; background: rgba(60,40,8,.85); box-shadow: inset 0 0 0 1.5px #f59e0b, 0 0 10px rgba(245,158,11,.3); }
+  body.paused .badge i { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; animation: none; }
+  body.working .badge { color: #c4b5fd; background: rgba(40,28,80,.85); box-shadow: inset 0 0 0 1.5px #8b5cf6, 0 0 10px rgba(139,92,246,.35); }
+  body.working .badge i { background: #a78bfa; box-shadow: 0 0 6px #a78bfa; }
+  body.done .badge { color: #4ade80; background: rgba(10,50,30,.85); box-shadow: inset 0 0 0 1.5px #22c55e, 0 0 10px rgba(34,197,94,.3); }
+  body.done .badge i { background: #4ade80; animation: none; }
+  body.error .badge { color: #fca5a5; }
+  body.error .badge i { animation: none; }
+
+  canvas { width: 220px; height: 52px; flex: none; }
+  .btns { display: flex; gap: 4px; }
+  button { all: unset; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+           cursor: pointer; color: #c7cbe0; transition: background .15s, color .15s; }
+  button:hover { background: rgba(255,255,255,.12); color: white; }
+  button.finish { background: linear-gradient(135deg, #ff7ac8, #8f7bff); color: white; }
+  button.finish:hover { filter: brightness(1.12); }
+  button svg { width: 15px; height: 15px; }
+  body.working .btns, body.done .btns, body.error .btns { visibility: hidden; }
+  .msg { font-size: 12px; color: #c7cbe0; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="idle">
+  <div class="pill" id="pill" title="Dictate">
+    <svg class="mic" viewBox="0 0 64 64" aria-hidden="true">
+      <defs>
+        <linearGradient id="ms" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7ac8"/><stop offset=".5" stop-color="#c38bff"/><stop offset="1" stop-color="#6f8dff"/></linearGradient>
+        <linearGradient id="mf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb2dc"/><stop offset=".6" stop-color="#d7a6ff"/><stop offset="1" stop-color="#8fa2ff"/></linearGradient>
+      </defs>
+      <rect x="25" y="8" width="14" height="30" rx="7" fill="url(#mf)" stroke="url(#ms)" stroke-width="2"/>
+      <path d="M19 27v4a13 13 0 0 0 26 0v-4M32 44v8M24 52h16" fill="none" stroke="url(#ms)" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M12 17a22 22 0 0 0 0 22M6 13a30 30 0 0 0 0 30" fill="none" stroke="#ff4d79" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M52 17a22 22 0 0 1 0 22M58 13a30 30 0 0 1 0 30" fill="none" stroke="#a78bfa" stroke-width="2.6" stroke-linecap="round"/>
+    </svg>
+    <span class="idle-label idle-only" id="idlekey">Ctrl + Alt</span>
+
+    <div class="info active-only">
+      <span class="badge"><i></i><span id="badge">LISTENING</span></span>
+      <span class="time" id="time">00:00</span>
+    </div>
+    <canvas id="wave" class="active-only" width="440" height="104"></canvas>
+    <span class="msg active-only" id="msg" hidden></span>
+    <div class="btns active-only">
+      <button id="pause" title="Pause" aria-label="Pause">
+        <svg id="ico-pause" viewBox="0 0 16 16" fill="currentColor"><rect x="3.5" y="3" width="3" height="10" rx="1"/><rect x="9.5" y="3" width="3" height="10" rx="1"/></svg>
+        <svg id="ico-play" viewBox="0 0 16 16" fill="currentColor" hidden><path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.4-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z"/></svg>
+      </button>
+      <button id="finish" class="finish" title="Finish and type it" aria-label="Finish">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>
+      </button>
+      <button id="cancel" title="Cancel (nothing is typed)" aria-label="Cancel">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const { listen } = window.__TAURI__.event;
+  const { invoke } = window.__TAURI__.core;
+
+  // ---------------------------------------------------------------- live wave
+  const cv = $("wave"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height, CY = H / 2;
+  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  [["0", "#2f6bff"], [".15", "#3fb6ff"], [".35", "#7d7bff"], [".5", "#c06bff"], [".65", "#ff5fb8"],
+   [".8", "#b17cff"], [".92", "#5aa8ff"], ["1", "#36e0ff"]].forEach(([o, c]) => grad.addColorStop(+o, c));
+  let target = 0, level = 0, t = 0, mode = "idle";
+
+  function envelope(x) {           // x in 0..1; a few moving bumps, quiet at both ends
+    const edge = Math.sin(Math.PI * x) ** 1.5;
+    const bumps = 0.55 + 0.45 * Math.sin(x * 9 + t * 1.7) * Math.sin(x * 4.3 - t * 1.1);
+    return edge * bumps;
+  }
+  function draw() {
+    requestAnimationFrame(draw);
+    if (mode === "idle") return;
+    const want = mode === "listening" ? target : mode === "working" ? 0.12 : 0;
+    level += (want - level) * 0.18;
+    t += mode === "paused" ? 0.004 : 0.035;
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "lighter";
+    const amp = (H / 2 - 6) * (0.06 + 0.94 * level);
+    for (let k = 0; k < 7; k++) {
+      const ph = k * 0.9 + t * (1 + k * 0.08), f = 2.2 + k * 0.18, sc = 0.55 + 0.45 * Math.cos((k / 6 - 0.5) * Math.PI);
+      ctx.beginPath();
+      for (let i = 0; i <= 110; i++) {
+        const x = i / 110, y = CY + amp * sc * envelope(x) * Math.sin(2 * Math.PI * f * x + ph);
+        i ? ctx.lineTo(x * W, y) : ctx.moveTo(x * W, y);
+      }
+      ctx.strokeStyle = grad; ctx.lineWidth = 2.4; ctx.globalAlpha = 0.75;
+      ctx.shadowColor = "rgba(170,110,255,.9)"; ctx.shadowBlur = 10;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.globalCompositeOperation = "source-over";
+  }
+  requestAnimationFrame(draw);
+
+  // ---------------------------------------------------------------- state from the app
+  const fmt = (ms) => { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+  const BADGE = { listening: "LISTENING", paused: "PAUSED", working: "POLISHING", done: "TYPED", error: "NOT TYPED" };
+
+  function setMode(state, message) {
+    mode = state;
+    document.body.className = state;
+    if (state === "idle") { if (message) $("idlekey").textContent = message; return; }
+    $("badge").textContent = (state === "done" && message) ? message.toUpperCase() : BADGE[state] || state.toUpperCase();
+    const paused = state === "paused";
+    $("ico-pause").hidden = paused; $("ico-play").hidden = !paused;
+    $("pause").title = paused ? "Resume" : "Pause"; $("pause").setAttribute("aria-label", $("pause").title);
+    const showMsg = state === "error" && message;
+    $("msg").hidden = !showMsg; $("wave").hidden = !!showMsg;
+    if (showMsg) $("msg").textContent = message;
+  }
+
+  listen("bar", (e) => {
+    const s = e.payload;
+    if (s.state === "listening" && s.fresh) { $("time").textContent = "00:00"; target = 0; level = 0; }
+    setMode(s.state, s.message);
+  });
+  listen("bar-level", (e) => {
+    const { level: l, elapsed_ms, paused } = e.payload;
+    target = paused ? 0 : Math.min(1, l * 1.25);
+    $("time").textContent = fmt(elapsed_ms);
+  });
+
+  $("pause").onclick = () => invoke("bar_action", { action: "pause" });
+  $("finish").onclick = () => invoke("bar_action", { action: "finish" });
+  $("cancel").onclick = () => invoke("bar_action", { action: "cancel" });
+</script>
+</body>
+</html>

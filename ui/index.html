@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dictate</title>
+<style>
+  :root { color-scheme: light dark; font-family: "Segoe UI", system-ui, sans-serif; }
+  body { margin: 0; padding: 14px 20px 18px; background: Canvas; color: CanvasText; }
+  h1 { font-size: 15px; margin: 0 0 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .tabs { margin-left: auto; display: flex; gap: 4px; }
+  .tabs button { font: inherit; font-size: 12px; font-weight: 500; padding: 4px 12px; border-radius: 6px;
+                 border: 1px solid #d1d5db; background: transparent; color: inherit; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: #2563eb; border-color: #2563eb; color: white; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px;
+          font-weight: 600; background: #e5e7eb; color: #111827; }
+  .pill.listening { background: #fee2e2; color: #991b1b; }
+  .pill.working { background: #fef3c7; color: #92400e; }
+  .pill.done { background: #dcfce7; color: #166534; }
+  .pill.error { background: #fecaca; color: #7f1d1d; }
+  .hint { font-size: 12px; opacity: .75; margin: 6px 0 14px; line-height: 1.5; }
+  kbd { font: 11px ui-monospace, Consolas, monospace; border: 1px solid #9ca3af; border-radius: 4px; padding: 1px 5px; }
+  .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; min-height: 48px;
+         font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+  .interim { opacity: .6; font-style: italic; }
+  .meta { font-size: 12px; opacity: .8; margin-top: 10px; line-height: 1.6; }
+  .notes { font-size: 11px; opacity: .7; margin-top: 6px; white-space: pre-wrap; }
+  [hidden] { display: none !important; }
+
+  form { display: grid; gap: 14px; }
+  label.field { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+  .help { font-size: 11.5px; font-weight: 400; opacity: .72; line-height: 1.45; }
+  select, input[type=text], textarea { font: inherit; font-size: 13px; font-weight: 400; padding: 6px 8px;
+         border: 1px solid #9ca3af; border-radius: 6px; background: Field; color: FieldText; }
+  textarea { font: 12.5px ui-monospace, Consolas, monospace; min-height: 120px; resize: vertical; }
+  fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 4px; }
+  legend { font-size: 13px; font-weight: 600; margin-bottom: 4px; padding: 0; }
+  fieldset label { font-size: 13px; display: flex; gap: 6px; align-items: baseline; }
+  .actions { display: flex; align-items: center; gap: 10px; }
+  .actions button { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 6px;
+                    border: 0; background: #2563eb; color: white; cursor: pointer; }
+  .actions button:disabled { opacity: .5; cursor: default; }
+  #msg { font-size: 12px; }
+  #msg.ok { color: #15803d; } #msg.err { color: #b91c1c; }
+  .warn { font-size: 12px; color: #b45309; }
+
+  .entry { border: 1px solid #d1d5db; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .entry .top { display: flex; align-items: center; gap: 8px; font-size: 11.5px; opacity: .75; margin-bottom: 4px; }
+  .entry .top .copy { margin-left: auto; font: inherit; font-size: 12px; font-weight: 600; padding: 2px 10px;
+                      border-radius: 5px; border: 1px solid #9ca3af; background: transparent; color: inherit; cursor: pointer; opacity: 1; }
+  .entry .top .copy.ok { border-color: #16a34a; color: #16a34a; }
+  .entry .body { font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; user-select: text; }
+  .entry .flag { font-size: 11.5px; color: #b45309; margin-top: 4px; }
+  .hbar { display: flex; gap: 8px; margin-bottom: 10px; }
+  .hbar input { flex: 1; min-width: 0; }
+  button.ghost, button.solid { font: inherit; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 6px;
+         cursor: pointer; white-space: nowrap; }
+  button.ghost { border: 1px solid #9ca3af; background: transparent; color: inherit; }
+  button.ghost.danger { border-color: #dc2626; color: #dc2626; }
+  button.ghost:disabled { opacity: .45; cursor: default; }
+  button.solid.danger { border: 0; background: #dc2626; color: white; }
+  .notice { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 8px 10px; margin-bottom: 10px;
+            border-radius: 8px; border: 1px solid #d1d5db; }
+  .notice span { flex: 1; }
+
+  .keys { display: grid; gap: 8px; padding: 10px 12px; margin-bottom: 16px; border: 1px solid #d1d5db; border-radius: 8px; }
+  .keys-title { font-size: 13px; font-weight: 600; }
+  .keyrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; }
+  .keyrow .name { font-size: 12.5px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .keyrow .chip { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #e5e7eb; color: #374151; }
+  .keyrow .chip.ok { background: #dcfce7; color: #166534; }
+  .keyrow .chip.missing { background: #fee2e2; color: #991b1b; }
+  .keyrow .entry2 { grid-column: 1 / -1; display: flex; gap: 6px; }
+  .keyrow input { flex: 1; min-width: 0; font: 12.5px ui-monospace, Consolas, monospace; padding: 5px 8px;
+                  border: 1px solid #9ca3af; border-radius: 6px; background: Field; color: FieldText; }
+  #keymsg { font-size: 12px; } #keymsg.ok { color: #15803d; } #keymsg.err { color: #b91c1c; }
+</style>
+</head>
+<body>
+  <h1><img src="logo.svg" alt="" width="22" height="22"> Dictate <span id="status" class="pill">starting</span>
+    <span class="tabs" role="tablist">
+      <button role="tab" id="tab-main" aria-selected="true">Dictation</button>
+      <button role="tab" id="tab-history" aria-selected="false">History</button>
+      <button role="tab" id="tab-settings" aria-selected="false">Settings</button>
+    </span>
+  </h1>
+
+  <section id="main">
+    <div class="hint">
+      Hold <kbd id="hotkey">Ctrl + Alt</kbd> and talk; release to paste into the app you are in.
+      Tap it quickly instead to talk hands-free, and tap again to finish.
+    </div>
+    <div id="text" class="box"></div>
+    <div id="meta" class="meta"></div>
+    <div id="notes" class="notes"></div>
+  </section>
+
+  <section id="history" hidden>
+    <div class="hint">Every dictation is saved here the moment its text is ready, before it is typed,
+      so nothing is lost if an app or the computer crashes.</div>
+    <div class="hbar">
+      <input type="text" id="hsearch" placeholder="Search your dictations" spellcheck="false" autocomplete="off">
+      <button id="hclear" class="ghost danger" type="button">Clear history</button>
+    </div>
+    <div id="hconfirm" class="notice" hidden>
+      <span id="hconfirmtext">Delete all dictations from History?</span>
+      <button id="hclearyes" class="danger solid" type="button">Clear</button>
+      <button id="hclearno" class="ghost" type="button">Keep</button>
+    </div>
+    <div id="hundo" class="notice" hidden>
+      <span id="hundotext">History cleared.</span>
+      <button id="hundobtn" class="ghost" type="button">Undo</button>
+    </div>
+    <div id="hlist"></div>
+    <div id="hempty" class="hint" hidden>Nothing yet. Your dictations will appear here.</div>
+  </section>
+
+  <section id="settings" hidden>
+    <div class="keys">
+      <div class="keys-title">API keys</div>
+      <div class="help">Dictate uses your own accounts with these services. Keys are stored encrypted in
+        Windows Credential Manager on this PC and are never shown again after saving.
+        Get them from console.deepgram.com, console.anthropic.com and console.groq.com.</div>
+      <div id="keyrows"></div>
+      <span id="keymsg" role="status"></span>
+    </div>
+    <form id="form">
+      <label class="field">Dictation key (hold to talk)
+        <select id="key"></select>
+        <span class="help">Pressing any other key while holding it (for example Ctrl + Alt + T) counts as
+          a shortcut: that dictation is cancelled and the shortcut still works.</span>
+        <span id="keywarn" class="warn" hidden>The keyboard hook could not start, so only the shortcut below works.</span>
+      </label>
+
+      <label class="field">Shortcut (also hold to talk)
+        <input type="text" id="shortcut" placeholder="ctrl+shift+space" spellcheck="false" autocomplete="off">
+        <span class="help">Modifiers plus one key, for example <kbd>ctrl+shift+space</kbd>, <kbd>alt+space</kbd>
+          or <kbd>F9</kbd>. Leave empty for none.</span>
+      </label>
+
+      <fieldset id="styles"><legend>Cleanup</legend></fieldset>
+
+      <label class="field">Your word list
+        <textarea id="words" spellcheck="false"></textarea>
+        <span class="help">One name, product or spelling per line, written the way you want it to appear.
+          Lines starting with # are ignored. Saved to <span id="wordsfile"></span></span>
+      </label>
+
+      <label class="field" style="display:flex; gap:8px; align-items:baseline; font-weight:600">
+        <input type="checkbox" id="autostart">
+        <span>Start with Windows
+          <span class="help" id="autostarthelp" style="display:block">Starts in the tray when you sign in, ready to dictate.</span>
+        </span>
+      </label>
+
+      <div class="actions">
+        <button type="submit" id="save">Save</button>
+        <span id="msg" role="status"></span>
+      </div>
+    </form>
+  </section>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const ms = (s) => (s == null ? "-" : Math.round(s * 1000) + " ms");
+  const { listen } = window.__TAURI__.event;
+  const { invoke } = window.__TAURI__.core;
+
+  function status(kind, label) { const el = $("status"); el.className = "pill " + kind; el.textContent = label; }
+  listen("status", (e) => {
+    const s = e.payload;
+    if (s.hotkey) $("hotkey").textContent = s.hotkey;
+    status(s.kind, s.label);
+    if (s.kind === "listening") { $("text").innerHTML = ""; $("meta").textContent = ""; $("notes").textContent = ""; }
+  });
+  listen("interim", (e) => { $("text").innerHTML = ""; const span = document.createElement("span");
+    span.className = "interim"; span.textContent = e.payload; $("text").appendChild(span); });
+  listen("result", (e) => {
+    const r = e.payload, t = r.timings || {};
+    $("text").textContent = r.text || ("(nothing: " + (r.error || r.asr_path) + ")");
+    $("meta").textContent = "key-up to text " + ms(t.release_to_text_s) + "  ·  ASR " + ms(t.release_to_raw_s)
+      + "  ·  cleanup " + ms(t.cleanup_s) + "  ·  " + r.asr_path + " + " + r.cleanup_path;
+    $("notes").textContent = (r.notes || []).join("\n");
+  });
+
+  let current = "main";
+  function show(which) {
+    current = which;
+    for (const t of ["main", "history", "settings"]) {
+      $(t).hidden = t !== which;
+      $("tab-" + t).setAttribute("aria-selected", String(t === which));
+    }
+    if (which === "settings") load();
+    if (which === "history") loadHistory();
+  }
+  $("tab-main").onclick = () => show("main");
+  $("tab-history").onclick = () => show("history");
+  $("tab-settings").onclick = () => show("settings");
+
+  // ---------------------------------------------------------------- history
+  let entries = [];
+  function when(r) {
+    const d = r.time ? new Date(r.time) : r.time_unix ? new Date(r.time_unix * 1000) : null;
+    if (!d || isNaN(d)) return "";
+    const today = new Date().toDateString() === d.toDateString();
+    return today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+                 : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+  function renderHistory() {
+    const q = $("hsearch").value.trim().toLowerCase();
+    const shown = entries.filter((r) => !q || ((r.text || "") + " " + (r.raw || "")).toLowerCase().includes(q));
+    $("hempty").hidden = entries.length > 0;
+    $("hclear").disabled = entries.length === 0;
+    $("hlist").replaceChildren(...shown.map((r) => {
+      const text = r.text || r.raw || "";
+      const el = document.createElement("div"); el.className = "entry";
+      const top = document.createElement("div"); top.className = "top";
+      const t = document.createElement("span"); t.textContent = when(r);
+      const secs = document.createElement("span");
+      if (r.audio_s) secs.textContent = "· " + Math.round(r.audio_s) + " s of speech";
+      top.append(t, secs);
+      if (text) {
+        const b = document.createElement("button"); b.className = "copy"; b.textContent = "Copy";
+        b.onclick = async () => {
+          try { await invoke("copy_text", { text }); b.textContent = "Copied"; b.classList.add("ok"); }
+          catch (e) { b.textContent = "Failed"; }
+          setTimeout(() => { b.textContent = "Copy"; b.classList.remove("ok"); }, 1500);
+        };
+        top.append(b);
+      }
+      const body = document.createElement("div"); body.className = "body";
+      body.textContent = text || "(no text)";
+      el.append(top, body);
+      const flags = [];
+      if (!r.text && r.raw) flags.push("Not cleaned up: this is the raw transcript.");
+      if (r.note) flags.push(r.note);
+      if (r.error && !r.text) flags.push(r.error);
+      if (r.saved_audio) flags.push("Audio kept at " + r.saved_audio);
+      if (flags.length) { const f = document.createElement("div"); f.className = "flag"; f.textContent = flags.join(" · "); el.append(f); }
+      return el;
+    }));
+  }
+  async function loadHistory() {
+    try { entries = await invoke("get_history", { limit: 500 }); } catch (e) { entries = []; }
+    renderHistory();
+  }
+  $("hsearch").oninput = renderHistory;
+
+  // clear: ask first, then offer Undo (the cleared entries are kept until the next clear)
+  $("hclear").onclick = () => {
+    const n = entries.length;
+    $("hconfirmtext").textContent = "Delete all " + n + " dictation" + (n === 1 ? "" : "s") + " from History?";
+    $("hconfirm").hidden = false; $("hundo").hidden = true;
+  };
+  $("hclearno").onclick = () => { $("hconfirm").hidden = true; };
+  $("hclearyes").onclick = async () => {
+    $("hconfirm").hidden = true;
+    try {
+      const n = await invoke("clear_history");
+      $("hundotext").textContent = "Cleared " + n + " dictation" + (n === 1 ? "" : "s") + ".";
+      $("hundobtn").hidden = n === 0;
+    } catch (e) { $("hundotext").textContent = String(e); $("hundobtn").hidden = true; }
+    $("hundo").hidden = false;
+    loadHistory();
+  };
+  $("hundobtn").onclick = async () => {
+    try { await invoke("undo_clear_history"); $("hundo").hidden = true; }
+    catch (e) { $("hundotext").textContent = String(e); $("hundobtn").hidden = true; }
+    loadHistory();
+  };
+  listen("history-changed", () => { if (current === "history") loadHistory(); });
+
+  async function load() {
+    $("msg").textContent = ""; $("msg").className = "";
+    const d = await invoke("get_settings");
+    $("key").replaceChildren(...d.keys.map((k) => new Option(k.label, k.id)));
+    $("key").value = d.settings.key;
+    $("keywarn").hidden = d.key_available;
+    $("shortcut").value = d.settings.shortcut;
+    $("styles").querySelectorAll("label").forEach((l) => l.remove());
+    for (const s of d.styles) {
+      const l = document.createElement("label"), r = document.createElement("input");
+      r.type = "radio"; r.name = "style"; r.value = s.id; r.checked = s.id === d.settings.style;
+      l.append(r, document.createTextNode(s.label)); $("styles").append(l);
+    }
+    $("autostart").checked = d.autostart;
+    if (!d.installed) $("autostarthelp").textContent =
+      "This is a development build: turn this on in the installed app instead.";
+    renderKeys(d.api_keys || []);
+    $("words").value = d.words;
+    $("wordsfile").textContent = d.words_file;
+    $("hotkey").textContent = d.label;
+  }
+
+  // ---------------------------------------------------------------- API keys
+  function keyMsg(kind, text) { $("keymsg").className = kind; $("keymsg").textContent = text; }
+  function renderKeys(keys) {
+    $("keyrows").replaceChildren(...keys.map((k) => {
+      const row = document.createElement("div"); row.className = "keyrow";
+      const name = document.createElement("div"); name.className = "name";
+      const chip = document.createElement("span");
+      chip.className = "chip " + (k.saved ? "ok" : k.required ? "missing" : "");
+      chip.textContent = k.saved ? "Saved" : k.required ? "Needed" : "Not set";
+      name.append(document.createTextNode(k.label), chip);
+      const right = document.createElement("div");
+      if (k.saved) {
+        const rm = document.createElement("button"); rm.type = "button"; rm.className = "ghost"; rm.textContent = "Remove";
+        rm.onclick = async () => {
+          try { renderKeys(await invoke("remove_api_key", { name: k.id })); keyMsg("ok", k.label + ": key removed."); }
+          catch (e) { keyMsg("err", String(e)); }
+        };
+        right.append(rm);
+      }
+      const line = document.createElement("div"); line.className = "entry2";
+      const input = document.createElement("input"); input.type = "password"; input.autocomplete = "off"; input.spellcheck = false;
+      input.placeholder = k.saved ? "Paste a new key to replace it" : "Paste your key";
+      const save = document.createElement("button"); save.type = "button"; save.className = "ghost"; save.textContent = "Save";
+      save.onclick = async () => {
+        if (!input.value.trim()) { keyMsg("err", "Paste the key first."); return; }
+        save.disabled = true; keyMsg("", "Saving…");
+        try {
+          const v = input.value; input.value = "";
+          renderKeys(await invoke("save_api_key", { name: k.id, value: v }));
+          keyMsg("ok", k.label + ": key saved.");
+        } catch (e) { keyMsg("err", String(e)); save.disabled = false; }
+      };
+      input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); save.click(); } };
+      line.append(input, save);
+      row.append(name, right, line);
+      return row;
+    }));
+  }
+
+  $("form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const style = document.querySelector('input[name="style"]:checked')?.value ?? "grammar";
+    $("save").disabled = true; $("msg").className = ""; $("msg").textContent = "Saving…";
+    try {
+      const label = await invoke("save_settings", {
+        settings: { key: $("key").value, shortcut: $("shortcut").value, style },
+        words: $("words").value,
+        autostart: $("autostart").checked,
+      });
+      $("hotkey").textContent = label;
+      $("msg").className = "ok"; $("msg").textContent = "Saved. Hold " + label + " to dictate.";
+    } catch (e) {
+      $("msg").className = "err"; $("msg").textContent = String(e);
+    } finally {
+      $("save").disabled = false;
+    }
+  };
+</script>
+</body>
+</html>

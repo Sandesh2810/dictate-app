@@ -1,0 +1,4 @@
+# Only the engine's streaming path needs this; the eval harness is standard library only.
+websockets>=14
+# Optional, for `python -m dictation_engine mic` and `python -m dictation_eval.record`:
+# sounddevice
