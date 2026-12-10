@@ -12,7 +12,9 @@ use serde_json::Value;
 /// which `delete` uses to find it again.
 pub fn read(path: &Path, limit: usize) -> Vec<Value> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
-    text.lines()
+    let lines: Vec<&str> = text.lines().collect();
+    lines
+        .into_iter()
         .enumerate()
         .rev()
         .filter_map(|(i, l)| {
