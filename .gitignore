@@ -1,9 +1,4 @@
-/src-tauri/target/
-node_modules/
 *.tmp
-sign-config.json
-/engine-bundle/
-/Dictate_*.msix
-/installer/
-/signed-app/
-/signed-installer/
+/dist/
+__pycache__/
+/app/.shortcut

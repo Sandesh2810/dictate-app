@@ -1,1 +1,0 @@
-{"default":{"identifier":"default","description":"The status window only listens to events from the Rust side.","local":true,"windows":["main"],"permissions":["core:default"]}}

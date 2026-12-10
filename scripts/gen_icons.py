@@ -1,10 +1,10 @@
-"""Draw the Dictate logo (ui/logo.svg) as app icons, with the standard library only.
+"""Draw the Dictate logo (app/dictate/ui/logo.svg) as app icons, with the standard library only.
 
 The logo: a voice waveform that ends in a text cursor (speech becomes text), on an
 indigo-to-violet rounded square. Shapes are given in the SVG's 0..100 units; each pixel is
 4x4 supersampled for smooth edges.
 
-Writes src-tauri/icons/{32x32.png,128x128.png,icon.png,icon.ico}.
+Writes app/dictate/assets/dictate.ico (tray, Start menu) and app/dictate/ui/favicon.ico.
 """
 import math
 import struct
@@ -12,7 +12,7 @@ import sys
 import zlib
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[1] / "src-tauri" / "icons"
+APP = Path(__file__).resolve().parents[1] / "app" / "dictate"
 
 # (x, y, w, h, radius, rgb) in SVG units, painted in order after the background
 BG = (2, 2, 96, 96, 23)
@@ -99,18 +99,11 @@ def ico(sizes):
 
 
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "32x32.png").write_bytes(png(32))
-    (OUT / "128x128.png").write_bytes(png(128))
-    (OUT / "icon.png").write_bytes(png(512))
-    (OUT / "icon.ico").write_bytes(ico([16, 24, 32, 48, 64, 256]))
-    print("icons written to", OUT, file=sys.stderr)
-    # Tile and Store images for the Microsoft Store package (msix/AppxManifest.xml).
-    assets = Path(__file__).resolve().parent.parent / "msix" / "Assets"
-    assets.mkdir(parents=True, exist_ok=True)
-    for name, size in [("Square44x44Logo", 44), ("Square150x150Logo", 150), ("StoreLogo", 50)]:
-        (assets / f"{name}.png").write_bytes(png(size))
-    print("Store images written to", assets, file=sys.stderr)
+    icon = ico([16, 24, 32, 48, 64, 256])
+    for f in (APP / "assets" / "dictate.ico", APP / "ui" / "favicon.ico"):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(icon)
+        print("written:", f, file=sys.stderr)
 
 
 if __name__ == "__main__":

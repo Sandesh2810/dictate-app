@@ -1,0 +1,281 @@
+"""Tests for the parts with no Windows calls, ported from the earlier version's Rust tests."""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from dictate import engine, history, keys
+from dictate import settings as cfg
+from dictate.app import Clock
+from dictate.ui import bar_rect
+
+LCTRL, RCTRL, LALT, RALT, LSHIFT, C, T, SPACE = 0xA2, 0xA3, 0xA4, 0xA5, 0xA0, 0x43, 0x54, 0x20
+P, R, I = keys.PRESSED, keys.RELEASED, keys.INTERRUPTED
+
+
+def kf(name):
+    return keys.KeyFilter(keys.parse_key(name))
+
+
+class KeyFilterTest(unittest.TestCase):
+    def test_single_key_hold_and_release(self):
+        f = kf("rctrl")
+        self.assertEqual(f.on_key(RCTRL, True, False), P)
+        self.assertIsNone(f.on_key(RCTRL, True, False))  # auto-repeat
+        self.assertEqual(f.on_key(RCTRL, False, False), R)
+
+    def test_ctrl_alt_either_order_either_side(self):
+        f = kf("ctrlalt")
+        self.assertIsNone(f.on_key(LCTRL, True, False))
+        self.assertIsNone(f.on_key(LCTRL, True, False))
+        self.assertEqual(f.on_key(LALT, True, False), P)
+        self.assertIsNone(f.on_key(LALT, True, False))
+        self.assertEqual(f.on_key(LALT, False, False), R)  # first key up ends it
+        self.assertIsNone(f.on_key(LCTRL, False, False))
+        self.assertIsNone(f.on_key(RALT, True, False))
+        self.assertEqual(f.on_key(RCTRL, True, False), P)
+        self.assertEqual(f.on_key(RCTRL, False, False), R)
+        self.assertIsNone(f.on_key(RALT, False, False))
+
+    def test_shortcut_while_holding_cancels_once(self):
+        f = kf("ctrlalt")
+        f.on_key(LCTRL, True, False)
+        f.on_key(LALT, True, False)
+        self.assertEqual(f.on_key(T, True, False), I)  # Ctrl+Alt+T
+        self.assertIsNone(f.on_key(T, False, False))
+        self.assertIsNone(f.on_key(C, True, False))
+        self.assertIsNone(f.on_key(LALT, False, False))
+        self.assertIsNone(f.on_key(LCTRL, False, False))
+        f.on_key(LCTRL, True, False)
+        self.assertEqual(f.on_key(LALT, True, False), P)  # next hold is clean
+
+    def test_plain_ctrl_shortcuts_never_start(self):
+        f = kf("ctrlalt")
+        f.on_key(LCTRL, True, False)
+        self.assertIsNone(f.on_key(C, True, False))
+        self.assertIsNone(f.on_key(C, False, False))
+        self.assertIsNone(f.on_key(LCTRL, False, False))
+
+    def test_injected_keys_are_ignored(self):
+        f = kf("ctrlalt")
+        f.on_key(LCTRL, True, False)
+        f.on_key(LALT, True, False)
+        self.assertIsNone(f.on_key(LCTRL, True, True))  # our own Ctrl+V
+        self.assertIsNone(f.on_key(0x56, True, True))
+        self.assertEqual(f.on_key(LALT, False, False), R)
+
+    def test_changing_or_turning_off_the_key(self):
+        f = kf("ctrlalt")
+        f.on_key(LCTRL, True, False)
+        f.set_combo(keys.parse_key("rctrl"))
+        self.assertIsNone(f.on_key(LALT, True, False))
+        self.assertEqual(f.on_key(RCTRL, True, False), P)
+        f.set_combo(None)
+        self.assertIsNone(f.on_key(RCTRL, False, False))
+        self.assertIsNone(f.on_key(RCTRL, True, False))
+
+    def test_key_names(self):
+        self.assertEqual(keys.parse_key("Ctrl+Alt").id, "ctrlalt")
+        self.assertEqual(keys.parse_key("alt + ctrl").label, "Ctrl + Alt")
+        self.assertEqual(keys.parse_key("Right-Ctrl").id, "rctrl")
+        self.assertIsNone(keys.parse_key("off"))
+        with self.assertRaises(ValueError):
+            keys.parse_key("banana")
+        for i, _ in keys.CHOICES:
+            keys.parse_key(i)
+
+
+class ShortcutTest(unittest.TestCase):
+    def test_hold_shortcut_and_swallow_its_key(self):
+        f = keys.ShortcutFilter(keys.parse_shortcut("ctrl+shift+space"))
+        self.assertEqual(f.on_key(LCTRL, True, False), (None, False))
+        f.on_key(LSHIFT, True, False)
+        self.assertEqual(f.on_key(SPACE, True, False), (P, True))
+        self.assertEqual(f.on_key(SPACE, True, False), (None, True))  # auto-repeat, still swallowed
+        self.assertEqual(f.on_key(SPACE, False, False), (R, True))
+        f.on_key(LSHIFT, False, False)
+        self.assertEqual(f.on_key(SPACE, True, False), (None, False))  # Ctrl+Space: not ours
+
+    def test_extra_modifier_is_another_shortcut(self):
+        f = keys.ShortcutFilter(keys.parse_shortcut("ctrl+space"))
+        f.on_key(LCTRL, True, False)
+        f.on_key(LALT, True, False)
+        self.assertEqual(f.on_key(SPACE, True, False), (None, False))
+
+    def test_parse(self):
+        self.assertIsNone(keys.parse_shortcut(" "))
+        self.assertEqual(keys.parse_shortcut("Alt+F9").vk, 0x78)
+        self.assertEqual(keys.parse_shortcut("ctrl+shift+d").vk, ord("D"))
+        self.assertEqual(keys.parse_shortcut("f13").vk, 0x7C)
+        for bad in ("ctrl+banana", "hyper+a", "space"):
+            with self.assertRaises(ValueError):
+                keys.parse_shortcut(bad)
+
+
+class PressLogicTest(unittest.TestCase):
+    def test_hold_to_talk(self):
+        p = keys.PressLogic(0.25)
+        self.assertEqual(p.on_press(0), keys.START)
+        self.assertIsNone(p.on_press(0.1))
+        self.assertEqual(p.on_release(1.5), keys.STOP)
+        self.assertFalse(p.recording)
+
+    def test_tap_tap_hands_free(self):
+        p = keys.PressLogic(0.25)
+        self.assertEqual(p.on_press(0), keys.START)
+        self.assertIsNone(p.on_release(0.12))
+        self.assertTrue(p.recording)
+        self.assertEqual(p.on_press(8), keys.STOP)
+        self.assertIsNone(p.on_release(8.1))
+        self.assertEqual(p.on_press(9), keys.START)
+
+    def test_shortcut_while_holding_cancels_but_not_hands_free(self):
+        p = keys.PressLogic(0.25)
+        self.assertEqual(p.on_press(0), keys.START)
+        self.assertEqual(p.on_interrupt(), keys.CANCEL)
+        self.assertIsNone(p.on_release(0.4))
+        self.assertEqual(p.on_press(1), keys.START)
+        self.assertIsNone(p.on_release(1.1))
+        self.assertIsNone(p.on_interrupt())
+        self.assertEqual(p.on_press(5), keys.STOP)
+
+    def test_stray_release_and_reset(self):
+        p = keys.PressLogic(0.25)
+        self.assertIsNone(p.on_release(0))
+        self.assertEqual(p.on_press(0), keys.START)
+        p.reset()
+        self.assertIsNone(p.on_release(0.9))
+        self.assertEqual(p.on_press(1), keys.START)
+
+
+class SettingsTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+
+    def test_validation(self):
+        cfg.Settings("ctrlalt", "ctrl+shift+space", "grammar").validate()
+        cfg.Settings("off", "alt+space", "light").validate()
+        cfg.Settings("ctrlalt", "", "rules").validate()
+        for bad in (("off", " ", "grammar"), ("banana", "", "grammar"), ("ctrlalt", "", "poetry"),
+                    ("ctrlalt", "ctrl+banana", "grammar")):
+            with self.assertRaises(ValueError):
+                cfg.Settings(*bad).validate()
+
+    def test_engine_args_and_label(self):
+        self.assertEqual(cfg.Settings("ctrlalt", "", "grammar").engine_args(), ["--style", "grammar"])
+        self.assertEqual(cfg.Settings("ctrlalt", "", "rules").engine_args(), ["--cleanup", "rules"])
+        self.assertEqual(cfg.Settings("ctrlalt", "ctrl+shift+space", "light").label(), "Ctrl + Alt or Ctrl+Shift+Space")
+        self.assertEqual(cfg.Settings("off", "alt+space", "light").label(), "Alt+Space")
+
+    def test_save_load_round_trip_and_damaged_file(self):
+        path = self.dir / "settings.json"
+        self.assertEqual(cfg.load(path), (cfg.Settings(), None))
+        want = cfg.Settings("rctrl", "", "light")
+        cfg.save(path, want)
+        self.assertEqual(cfg.load(path), (want, None))
+        # the earlier version's file has the same fields
+        path.write_text(json.dumps({"key": "ralt", "shortcut": "alt+f9", "style": "rules"}))
+        self.assertEqual(cfg.load(path)[0], cfg.Settings("ralt", "alt+f9", "rules"))
+        for damaged in ("{not json", '{"key": "banana"}', "[1, 2]"):
+            path.write_text(damaged)
+            s, warning = cfg.load(path)
+            self.assertEqual(s, cfg.Settings())
+            self.assertIn("default settings", warning)
+
+    def test_word_list_moves_to_the_data_folder_once(self):
+        data, eng, empty = self.dir / "data", self.dir / "engine", self.dir / "empty"
+        eng.mkdir()
+        cfg.words_path(eng).write_text("Deepgram\r\nAnthropic\r\n")
+        cfg.ensure_words(data, empty, eng)
+        self.assertTrue(cfg.same_words(cfg.read_words(data), "Deepgram\nAnthropic"))
+        cfg.write_words(data, "Deepgram")
+        cfg.ensure_words(data, eng)  # already there: left alone
+        self.assertTrue(cfg.same_words(cfg.read_words(data), "Deepgram"))
+        self.assertEqual(cfg.words_path(data).read_bytes(), b"Deepgram\r\n")
+        fresh = self.dir / "fresh"
+        cfg.ensure_words(fresh, self.dir / "nowhere")
+        self.assertTrue(cfg.read_words(fresh).startswith("#"))
+
+
+class HistoryTest(unittest.TestCase):
+    def setUp(self):
+        self.p = Path(tempfile.mkdtemp()) / "history.jsonl"
+
+    def texts(self):
+        return [r["text"] for r in history.read(self.p)]
+
+    def test_newest_first_and_torn_lines_skipped(self):
+        self.assertEqual(history.read(self.p), [])
+        history.append(self.p, {"text": "first"})
+        history.append(self.p, {"text": "second   with a line separator"})
+        with open(self.p, "a", encoding="utf-8") as f:
+            f.write('{"text": "half')
+        self.assertEqual(self.texts(), ["second   with a line separator", "first"])
+        self.assertEqual(len(history.read(self.p, 1)), 1)
+        history.append(self.p, {"text": "after the cut"})
+        self.assertEqual(history.read(self.p, 1)[0]["text"], "after the cut")
+
+    def test_delete_one_entry_and_undo(self):
+        for t in ("one", "two", "three"):
+            history.append(self.p, {"text": t})
+        two = next(r for r in history.read(self.p) if r["text"] == "two")
+        self.assertEqual(two["_line"], 1)
+        removed = history.delete(self.p, two)
+        self.assertEqual(self.texts(), ["three", "one"])
+        with self.assertRaises(ValueError):
+            history.delete(self.p, two)  # a stale entry is not deleted twice
+        history.restore(self.p, 1, removed)
+        self.assertEqual(self.texts(), ["three", "two", "one"])
+        for t in ("one", "two", "three"):
+            history.delete(self.p, next(r for r in history.read(self.p) if r["text"] == t))
+        self.assertEqual(history.read(self.p), [])
+        history.append(self.p, {"text": "new"})
+        self.assertEqual(self.texts(), ["new"])
+
+    def test_clear_then_undo_keeps_newer_dictations(self):
+        self.assertEqual(history.clear(self.p), 0)
+        with self.assertRaises(ValueError):
+            history.undo_clear(self.p)
+        history.append(self.p, {"text": "one"})
+        history.append(self.p, {"text": "two"})
+        self.assertEqual(history.clear(self.p), 2)
+        self.assertEqual(history.read(self.p), [])
+        history.append(self.p, {"text": "three"})
+        self.assertEqual(history.undo_clear(self.p), 3)
+        self.assertEqual(self.texts(), ["three", "two", "one"])
+        with self.assertRaises(ValueError):
+            history.undo_clear(self.p)
+
+
+class MiscTest(unittest.TestCase):
+    def test_frame_layout_matches_serve_py(self):
+        self.assertEqual(engine.frame(b"E"), b"E\0\0\0\0")
+        self.assertEqual(engine.frame(b"A", b"\1\2\3"), b"A\3\0\0\0\1\2\3")
+        self.assertEqual(engine.frame(b"A", bytes(70_000))[1:5], (70_000).to_bytes(4, "little"))
+
+    def test_bar_sits_bottom_centre_above_the_taskbar(self):
+        x, y, w, h = bar_rect((0, 0, 1920, 1032), 1.0)  # 1080 screen, 48 px taskbar
+        self.assertEqual((w, h), (600, 96))
+        self.assertEqual(x, (1920 - 600) // 2)
+        self.assertEqual(y + h, 1032 - 6)
+        x, y, w, h = bar_rect((1920, 0, 1920 + 2880, 1548), 1.5)  # second screen at 150 %
+        self.assertEqual(w, 900)
+        self.assertTrue(1920 <= x and x + w <= 1920 + 2880 and y + h <= 1548)
+
+    def test_clock_leaves_out_paused_time(self):
+        c = Clock()
+        c.started -= 10
+        c.set_paused(True)
+        c.paused_at -= 4
+        self.assertAlmostEqual(c.elapsed(), 6, delta=0.1)
+        c.set_paused(False)
+        self.assertAlmostEqual(c.elapsed(), 6, delta=0.1)
+
+    def test_engine_folder_is_beside_the_app(self):
+        self.assertTrue((engine.engine_dir() / "dictation_engine" / "__main__.py").exists()
+                        or "DICTATE_ENGINE_DIR" in os.environ)
+
+
+if __name__ == "__main__":
+    unittest.main()

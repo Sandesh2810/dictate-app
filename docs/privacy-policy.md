@@ -37,11 +37,10 @@ shows a bar on screen whenever it is listening.
 
 ## Removing your data
 
-When you uninstall Dictate (Settings > Apps), tick "Delete the application data" to also remove
-its settings, word list and History. To remove the stored API keys,
-use **Remove** next to each key in Settings before uninstalling, or delete the entries starting
-with `Dictate/` in Windows Credential Manager.
+History, settings and the word list are in `%APPDATA%\dev.local.dictate`; delete that folder
+to remove them. To remove the stored API keys, use **Remove** next to each key in Settings, or
+delete the entries starting with `Dictate/` in Windows Credential Manager.
 
 ## Contact
 
-Questions about this policy: contact the publisher through the app's Microsoft Store page.
+Questions about this policy: open an issue on the project's GitHub page.

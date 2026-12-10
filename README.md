@@ -7,8 +7,17 @@ grammar and punctuation fixed. Windows 10 and 11.
 
 ## Download
 
-Get the latest installer from the [Releases](../../releases) page and run it. Dictate installs
-for your Windows account only (no administrator rights needed).
+Get `Dictate-<version>-windows.zip` from the [Releases](../../releases) page, unzip it
+anywhere (for example your Documents folder) and double-click **Dictate.exe**. Nothing is
+installed and no administrator rights are needed. The first start adds a Start menu entry and
+starts Dictate with Windows (you can turn that off in Settings).
+
+### Why it runs with Smart App Control on
+
+Dictate has no code-signing certificate. Its only program files are python.org's own
+"embeddable" Python, signed by the Python Software Foundation. `Dictate.exe` is Python's
+`pythonw.exe` under another name: the same signed file. Dictate itself is Python code, which
+Smart App Control does not check. The build fails if any program file in the zip is unsigned.
 
 Dictate uses your own accounts with these services; add the keys in **Settings > API keys**:
 
@@ -23,7 +32,9 @@ Keys are stored encrypted in Windows Credential Manager and never shown again af
 ## Using it
 
 * **Hold `Ctrl + Alt`**, talk, release: the text is typed where your cursor is. A bar at the
-  bottom of the screen shows that Dictate is listening, with pause, finish and cancel buttons.
+  bottom of the screen appears only while you dictate, with pause, finish and cancel buttons.
+* Dictate lives in the tray (the hidden icons by the clock): **click** it for History,
+  **right-click** for Settings and Quit.
 * **Tap** the key to talk hands-free; tap again to finish.
 * Shortcuts that start with those keys (such as `Ctrl + Alt + T`) still work: pressing another
   key while holding them cancels that dictation.
@@ -36,33 +47,12 @@ Keys are stored encrypted in Windows Credential Manager and never shown again af
 
 Dictate sends your voice to Deepgram (or Groq as a backup) and the transcript to Anthropic, using
 your own keys, only while you dictate. It sends nothing anywhere else and the developers collect
-nothing. Details: [privacy policy](docs/privacy-policy.md). The installer shows this notice before
-installing.
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-* Releases are built from this repository by GitHub Actions on GitHub-hosted runners
-  ([build.yml](.github/workflows/build.yml)) and signed only after a person on the team approves
-  each signing request.
-* Only Dictate's own files are signed (`dictate.exe` and the installer). Bundled third-party
-  files keep their own publishers' signatures or are left unsigned.
-
-Team roles:
-
-| Role | Members |
-|---|---|
-| Committers and reviewers | [Sandesh2810](https://github.com/Sandesh2810) |
-| Approvers | [Sandesh2810](https://github.com/Sandesh2810) |
-
-Changes from anyone outside the team are reviewed before they are merged.
+nothing. Details: [privacy policy](docs/privacy-policy.md) and the NOTICE.txt in the zip.
 
 ## How it works
 
 ```
-Dictate app (Rust, Tauri)                       Speech engine (Python, bundled)
+Dictate app (Python, app/dictate)               Speech engine (Python, engine/)
   key pressed   -> start ---------------------> opens a live Deepgram stream
   microphone    -> 16 kHz audio frames -------> streamed while you talk
   key released  -> end -----------------------> final transcript -> Claude grammar pass
@@ -70,23 +60,25 @@ Dictate app (Rust, Tauri)                       Speech engine (Python, bundled)
                                                   rule-based cleanup if a service fails)
 ```
 
-The engine runs as a child process with its own private copy of Python, talking to the app over
+The app uses only Python's standard library and Windows itself (through `ctypes`): a
+low-level keyboard hook for the dictation key, the waveIn API for the microphone, `SendInput`
+to type, a tray icon, and a floating bar drawn with GDI+. The History and Settings window is a
+local page (`app/dictate/ui`) shown in a Microsoft Edge app window, served only on 127.0.0.1
+and protected by a random token. The engine runs as a child process, talking to the app over
 a small framed protocol on stdin/stdout (`engine/dictation_engine/serve.py`). Every finished
 dictation is written to History before it is typed.
 
 ## Building from source
 
-The GitHub workflow is the reference build. Locally you need Rust (MSVC toolchain), Node.js,
-Python 3.15 and WebView2.
+The GitHub workflow is the reference build. With Python 3.15 on PATH:
 
 ```powershell
-./scripts/bundle_engine.ps1          # engine + its own Python -> engine-bundle/
-cd src-tauri
-cargo test
-npx @tauri-apps/cli@2 build --bundles nsis
+./scripts/build_zip.ps1                               # -> dist/Dictate-<version>-windows.zip
+dist\Dictate\python.exe -m unittest discover -s app\tests -t app
 ```
 
-Engine tests: `cd engine; python -m unittest discover -s tests -t .`
+Run from source without building: `cd app; python -m dictate` (needs `websockets`, from
+`engine/requirements.txt`). Engine tests: `cd engine; python -m unittest discover -s tests -t .`
 
 The engine is developed in a separate workspace and copied here with `scripts/sync_engine.ps1`.
 

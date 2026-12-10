@@ -1,7 +1,0 @@
-{
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "The main window and the floating dictation bar listen to events from the Rust side and call the app's own commands.",
-  "windows": ["main", "bar"],
-  "permissions": ["core:default"]
-}

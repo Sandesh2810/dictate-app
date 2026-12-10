@@ -1,0 +1,121 @@
+"""The user's settings (settings.json) and word list (my_words.txt), both in the data folder.
+
+The folder is the one the earlier Tauri version used, so settings, history and the word
+list carry over.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from . import keys
+
+STYLES = [
+    ("grammar", "Clean up and fix grammar (Claude)"),
+    ("light", "Clean up only: punctuation, fillers, corrections (Claude)"),
+    ("rules", "No AI: remove fillers and add a full stop (offline, instant)"),
+]
+
+
+def data_dir() -> Path:
+    override = os.environ.get("DICTATE_DATA_DIR")
+    if override:
+        return Path(override)
+    base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    return Path(base) / "dev.local.dictate"
+
+
+@dataclass
+class Settings:
+    key: str = "ctrlalt"                 # from keys.CHOICES ("off" for none)
+    shortcut: str = "ctrl+shift+space"   # regular shortcut; "" for none
+    style: str = "grammar"               # from STYLES
+
+    def validate(self) -> None:
+        combo = keys.parse_key(self.key)
+        shortcut = keys.parse_shortcut(self.shortcut)
+        if self.style not in dict(STYLES):
+            raise ValueError(f"unknown cleanup style '{self.style}'")
+        if combo is None and shortcut is None:
+            raise ValueError("choose a dictation key or a shortcut, or you will have no way to dictate")
+
+    def engine_args(self) -> list[str]:
+        return ["--cleanup", "rules"] if self.style == "rules" else ["--style", self.style]
+
+    def label(self) -> str:
+        parts = []
+        try:
+            combo = keys.parse_key(self.key)
+            if combo:
+                parts.append(combo.label)
+        except ValueError:
+            pass
+        if self.shortcut.strip():
+            parts.append(pretty(self.shortcut))
+        return " or ".join(parts) or "nothing (open Settings)"
+
+
+def pretty(hotkey: str) -> str:
+    return "+".join(p.strip()[:1].upper() + p.strip()[1:] for p in hotkey.split("+"))
+
+
+def load(path: Path) -> tuple[Settings, str | None]:
+    """A missing file gives the defaults; a damaged one the defaults plus a warning."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return Settings(), None
+    except (OSError, ValueError):
+        return Settings(), f"{path} could not be used; default settings loaded"
+    try:
+        known = {k: str(v) for k, v in raw.items() if k in Settings.__dataclass_fields__}
+        s = Settings(**known)
+        s.validate()
+        return s, None
+    except (AttributeError, TypeError, ValueError):
+        return Settings(), f"{path} could not be used; default settings loaded"
+
+
+def save(path: Path, s: Settings) -> None:
+    """Via a temporary file, so a crash never leaves a half-written settings file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(asdict(s), indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ------------------------------------------------------------------ word list
+
+def words_path(folder: Path) -> Path:
+    return folder / "my_words.txt"
+
+
+def read_words(folder: Path) -> str:
+    try:
+        return words_path(folder).read_text(encoding="utf-8-sig")
+    except OSError:
+        return ""
+
+
+def write_words(folder: Path, text: str) -> None:
+    """Windows line endings and a final newline."""
+    body = "\r\n".join(line.rstrip() for line in text.splitlines()).rstrip() + "\r\n"
+    folder.mkdir(parents=True, exist_ok=True)
+    words_path(folder).write_bytes(body.encode("utf-8"))
+
+
+def ensure_words(folder: Path, *old_folders: Path) -> None:
+    """First run: create the word list, bringing over an older one kept beside the engine
+    (development setups, or the earlier installed version)."""
+    if words_path(folder).exists():
+        return
+    old = next((t for t in map(read_words, old_folders) if t.strip()), "")
+    write_words(folder, old or "# Names, products and spellings Dictate should get right, one per line.\n")
+
+
+def same_words(a: str, b: str) -> bool:
+    """Same list after normalising, so saving an unchanged list does not restart the engine."""
+    norm = lambda t: [line.rstrip() for line in t.splitlines() if line.strip()]  # noqa: E731
+    return norm(a) == norm(b)
