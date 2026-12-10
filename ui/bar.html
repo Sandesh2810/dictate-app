@@ -19,6 +19,8 @@
   /* ---------- idle: small and faded, parked bottom-left */
   body.idle .pill { height: 34px; gap: 8px; padding: 0 12px 0 8px; border-radius: 17px; opacity: .38; }
   body.idle .pill:hover { opacity: .85; }
+  /* ---------- hidden: the window itself is hidden too; this avoids a flash when it reappears */
+  body.hidden .pill { visibility: hidden; }
   body.idle .active-only { display: none !important; }
   body:not(.idle) .idle-only { display: none !important; }
   .idle-label { font-size: 12px; font-weight: 600; color: #c7cbe0; white-space: nowrap;
@@ -55,7 +57,7 @@
   [hidden] { display: none !important; }
 </style>
 </head>
-<body class="idle">
+<body class="hidden">
   <div class="pill" id="pill" title="Dictate">
     <svg class="mic" viewBox="0 0 64 64" aria-hidden="true">
       <defs>
@@ -109,7 +111,7 @@
   }
   function draw() {
     requestAnimationFrame(draw);
-    if (mode === "idle") return;
+    if (mode === "idle" || mode === "hidden") return;   // nothing on screen: no animation
     const want = mode === "listening" ? target : mode === "working" ? 0.12 : 0;
     level += (want - level) * 0.18;
     t += mode === "paused" ? 0.004 : 0.035;
@@ -138,6 +140,7 @@
   function setMode(state, message) {
     mode = state;
     document.body.className = state;
+    if (state === "hidden") return;
     if (state === "idle") { if (message) $("idlekey").textContent = message; return; }
     $("badge").textContent = (state === "done" && message) ? message.toUpperCase() : BADGE[state] || state.toUpperCase();
     const paused = state === "paused";

@@ -8,15 +8,65 @@ use std::path::Path;
 use serde_json::Value;
 
 /// Newest first, at most `limit` entries. Lines that do not parse (a half-written last line
-/// after a power cut) are skipped.
+/// after a power cut) are skipped. Each entry gets `_line`, its line number in the file,
+/// which `delete` uses to find it again.
 pub fn read(path: &Path, limit: usize) -> Vec<Value> {
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
     text.lines()
+        .enumerate()
         .rev()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| v.is_object())
+        .filter_map(|(i, l)| {
+            let mut v = serde_json::from_str::<Value>(l).ok().filter(|v| v.is_object())?;
+            v["_line"] = Value::from(i);
+            Some(v)
+        })
         .take(limit)
         .collect()
+}
+
+fn without_line(v: &Value) -> Value {
+    let mut v = v.clone();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("_line");
+    }
+    v
+}
+
+fn write_lines(path: &Path, lines: &[String]) -> Result<(), String> {
+    let mut text = lines.join("\n");
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    let tmp = path.with_extension("edit.tmp");
+    std::fs::write(&tmp, text).map_err(|e| format!("history: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("history: {e}"))
+}
+
+/// Delete one entry, as returned by `read` (with its `_line`). Refuses if that line no longer
+/// holds the same entry. Returns the removed line, for `restore`.
+pub fn delete(path: &Path, entry: &Value) -> Result<String, String> {
+    let line = entry["_line"].as_u64().ok_or("that entry has no position")? as usize;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("history: {e}"))?;
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let same = lines
+        .get(line)
+        .and_then(|l| serde_json::from_str::<Value>(l).ok())
+        .is_some_and(|v| v == without_line(entry));
+    if !same {
+        return Err("History changed; reopen it and try again".into());
+    }
+    let removed = lines.remove(line);
+    write_lines(path, &lines)?;
+    Ok(removed)
+}
+
+/// Undo a `delete`: put the removed line back where it was.
+pub fn restore(path: &Path, line: usize, removed: &str) -> Result<(), String> {
+    serde_json::from_str::<Value>(removed).map_err(|_| "nothing to restore".to_string())?;
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    lines.insert(line.min(lines.len()), removed.to_string());
+    write_lines(path, &lines)
 }
 
 pub fn append(path: &Path, record: &Value) -> Result<(), String> {
@@ -103,6 +153,33 @@ mod tests {
         assert_eq!(read(&p, 1).len(), 1);
         append(&p, &json!({"text": "after the cut"})).unwrap();
         assert_eq!(read(&p, 1)[0]["text"], "after the cut");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn delete_one_entry_and_undo() {
+        let p = std::env::temp_dir().join(format!("dictate-history-delete-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        for t in ["one", "two", "three"] {
+            append(&p, &json!({"text": t})).unwrap();
+        }
+        let rows = read(&p, 10);
+        let two = rows.iter().find(|r| r["text"] == "two").unwrap().clone();
+        assert_eq!(two["_line"], 1);
+        let removed = delete(&p, &two).unwrap();
+        let texts = |p: &Path| read(p, 10).iter().map(|r| r["text"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(texts(&p), ["three", "one"]);
+        assert!(delete(&p, &two).is_err(), "a stale entry is not deleted twice");
+        restore(&p, 1, &removed).unwrap();
+        assert_eq!(texts(&p), ["three", "two", "one"]);
+        // deleting the only entry leaves an empty history that still accepts new dictations
+        for r in read(&p, 10) {
+            let fresh = read(&p, 10).into_iter().find(|x| x["text"] == r["text"]).unwrap();
+            delete(&p, &fresh).unwrap();
+        }
+        assert!(read(&p, 10).is_empty());
+        append(&p, &json!({"text": "new"})).unwrap();
+        assert_eq!(texts(&p), ["new"]);
         let _ = std::fs::remove_file(&p);
     }
 

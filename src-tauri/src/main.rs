@@ -19,7 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -30,8 +30,6 @@ use sidecar::{engine_dir, frame, Sidecar};
 /// Floating bar window sizes in logical pixels (room around the pill for its shadow).
 const BAR_W: f64 = 600.0;
 const BAR_H: f64 = 96.0;
-const IDLE_W: f64 = 150.0;
-const IDLE_H: f64 = 48.0;
 /// Distance from the bottom of the screen, clearing a standard 48 px taskbar.
 const TASKBAR_GAP: f64 = 56.0;
 
@@ -106,28 +104,23 @@ fn bar_state(app: &AppHandle, state: &str, message: &str, fresh: bool) -> u64 {
     gen
 }
 
-/// Where the bar goes, in physical pixels: (x, y, width, height). Dictating: the full bar,
-/// bottom centre. Idle: a small faded pill, bottom-left. Both sit above the taskbar.
-fn bar_rect(mon_x: i32, mon_y: i32, mon_w: u32, mon_h: u32, scale: f64, active: bool) -> (i32, i32, u32, u32) {
-    let (lw, lh) = if active { (BAR_W, BAR_H) } else { (IDLE_W, IDLE_H) };
-    let (w, h) = ((lw * scale).round() as i32, (lh * scale).round() as i32);
+/// Where the bar goes, in physical pixels: (x, y, width, height): bottom centre of the
+/// screen, above the taskbar.
+fn bar_rect(mon_x: i32, mon_y: i32, mon_w: u32, mon_h: u32, scale: f64) -> (i32, i32, u32, u32) {
+    let (w, h) = ((BAR_W * scale).round() as i32, (BAR_H * scale).round() as i32);
     let above_taskbar = (TASKBAR_GAP * scale).round() as i32;
-    let x = if active { mon_x + (mon_w as i32 - w) / 2 } else { mon_x + (12.0 * scale).round() as i32 };
+    let x = mon_x + (mon_w as i32 - w) / 2;
     let y = mon_y + mon_h as i32 - h - above_taskbar;
     (x, y, w as u32, h as u32)
 }
 
-/// Size, place and show the bar without taking focus. The full bar follows the screen the
-/// mouse is on; the idle pill stays on the main screen.
-fn bar_place(app: &AppHandle, active: bool) {
+/// Size, place and show the bar without taking focus, on the screen the mouse is on.
+fn bar_show(app: &AppHandle) {
     let Some(w) = app.get_webview_window("bar") else { return };
-    let cursor_monitor = || {
-        app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
-    };
-    let monitor = if active { cursor_monitor() } else { None }.or_else(|| app.primary_monitor().ok().flatten());
-    if let Some(m) = monitor {
+    let cursor_monitor = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten());
+    if let Some(m) = cursor_monitor.or_else(|| app.primary_monitor().ok().flatten()) {
         let (pos, size) = (m.position(), m.size());
-        let (x, y, bw, bh) = bar_rect(pos.x, pos.y, size.width, size.height, m.scale_factor(), active);
+        let (x, y, bw, bh) = bar_rect(pos.x, pos.y, size.width, size.height, m.scale_factor());
         let _ = w.set_size(PhysicalSize::new(bw, bh));
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
@@ -146,25 +139,21 @@ fn bar_place(app: &AppHandle, active: bool) {
     }
 }
 
-fn bar_show(app: &AppHandle) {
-    bar_place(app, true);
+/// Hide the bar completely: it only appears while dictating. Dictate stays in the tray.
+fn bar_hide(app: &AppHandle) {
+    bar_state(app, "hidden", "", false);
+    if let Some(w) = app.get_webview_window("bar") {
+        let _ = w.hide();
+    }
 }
 
-/// Back to the small faded pill at the bottom-left, showing the dictation key.
-fn bar_idle(app: &AppHandle) {
-    let label = app.state::<Shared>().settings.lock().unwrap().label();
-    let key = label.split(" or ").next().unwrap_or("").to_string(); // the key, not the shortcut too
-    bar_state(app, "idle", &key, false);
-    bar_place(app, false);
-}
-
-/// After a result has been shown for `ms`, go back to idle, unless a newer dictation began.
+/// After a result has been shown for `ms`, hide the bar, unless a newer dictation began.
 fn bar_hide_after(app: &AppHandle, gen: u64, ms: u64) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(ms));
         if app.state::<Shared>().bar_gen.load(Ordering::SeqCst) == gen {
-            bar_idle(&app);
+            bar_hide(&app);
         }
     });
 }
@@ -214,7 +203,7 @@ fn on_engine_line(app: &AppHandle, v: Value) {
                     Ok(()) => {
                         status(app, "done", "pasted");
                         let g = bar_state(app, "done", "Typed", false);
-                        bar_hide_after(app, g, 1200);
+                        bar_hide_after(app, g, 500);
                     }
                     Err(e) => {
                         status(app, "error", &format!("paste failed: {e}"));
@@ -231,7 +220,7 @@ fn on_engine_line(app: &AppHandle, v: Value) {
             } else {
                 status(app, "idle", "nothing heard");
                 let g = bar_state(app, "done", "Nothing heard", false);
-                bar_hide_after(app, g, 1200);
+                bar_hide_after(app, g, 900);
             }
         }
         Some("error") => status(app, "error", v["message"].as_str().unwrap_or("engine error")),
@@ -393,6 +382,31 @@ fn clear_history(app: AppHandle) -> Result<usize, String> {
     Ok(n)
 }
 
+/// The engine appends to History while a dictation finishes: don't rewrite the file then.
+fn history_editable(app: &AppHandle) -> Result<(), String> {
+    if app.state::<Shared>().in_flight.load(Ordering::SeqCst) {
+        return Err("A dictation is being saved; try again in a moment".into());
+    }
+    Ok(())
+}
+
+/// Delete one History entry (as `get_history` returned it). Returns what Undo needs.
+#[tauri::command]
+fn delete_history_entry(app: AppHandle, entry: Value) -> Result<Value, String> {
+    history_editable(&app)?;
+    let removed = history::delete(&app.state::<Shared>().history_path, &entry)?;
+    let _ = app.emit("history-changed", ());
+    Ok(json!({ "line": entry["_line"], "removed": removed }))
+}
+
+#[tauri::command]
+fn restore_history_entry(app: AppHandle, line: usize, removed: String) -> Result<(), String> {
+    history_editable(&app)?;
+    history::restore(&app.state::<Shared>().history_path, line, &removed)?;
+    let _ = app.emit("history-changed", ());
+    Ok(())
+}
+
 #[tauri::command]
 fn undo_clear_history(app: AppHandle) -> Result<usize, String> {
     let n = history::undo_clear(&app.state::<Shared>().history_path)?;
@@ -518,6 +532,12 @@ fn show_window(app: &AppHandle) {
     }
 }
 
+/// Open the window on one of its tabs ("dictation", "history" or "settings").
+fn show_tab(app: &AppHandle, tab: &str) {
+    show_window(app);
+    let _ = app.emit("show-tab", tab);
+}
+
 #[tauri::command]
 fn get_settings(app: AppHandle) -> Value {
     let st = app.state::<Shared>();
@@ -590,7 +610,6 @@ async fn save_settings(app: AppHandle, settings: Settings, words: String, autost
     } else {
         status(&app, "idle", "settings saved");
     }
-    bar_idle(&app); // shows the new key
     Ok(new.label())
 }
 
@@ -603,7 +622,7 @@ fn main() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
         ))
-        .invoke_handler(tauri::generate_handler![get_settings, save_settings, bar_action, get_history, clear_history, undo_clear_history, copy_text, save_api_key, remove_api_key])
+        .invoke_handler(tauri::generate_handler![get_settings, save_settings, bar_action, get_history, clear_history, undo_clear_history, delete_history_entry, restore_history_entry, copy_text, save_api_key, remove_api_key])
         .setup(move |app| {
             let handle = app.handle().clone();
 
@@ -669,11 +688,8 @@ fn main() {
                     overlay::make_no_activate(h.0 as isize);
                 }
             }
-            // It waits, small and faded, at the bottom-left until a dictation starts. Say it
-            // again once the bar's page has loaded, in case it missed the first message.
-            bar_idle(&handle);
-            let g = handle.state::<Shared>().bar_gen.load(Ordering::SeqCst);
-            bar_hide_after(&handle, g, 2500);
+            // Hidden until a dictation starts.
+            bar_hide(&handle);
             match start_key_hook(&handle, &s.key) {
                 Ok(()) => handle.state::<Shared>().hook_installed.store(true, Ordering::SeqCst),
                 Err(e) => eprintln!("dictation key unavailable: {e}"),
@@ -682,16 +698,24 @@ fn main() {
                 eprintln!("{e}");
             }
 
-            // Tray: the app lives here; closing the window only hides it.
-            let show = MenuItem::with_id(app, "show", "Show window", true, None::<&str>)?;
+            // Tray: the app lives here; closing the window only hides it. A left click opens
+            // History; a right click shows the menu.
+            let history = MenuItem::with_id(app, "history", "History", true, None::<&str>)?;
+            let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &quit])?;
-            let mut tray = TrayIconBuilder::new().menu(&menu).tooltip("Dictate");
+            let menu = Menu::with_items(app, &[&history, &settings, &quit])?;
+            let mut tray = TrayIconBuilder::new().menu(&menu).show_menu_on_left_click(false).tooltip("Dictate");
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
-            tray.on_menu_event(|app, event| match event.id().as_ref() {
-                "show" => show_window(app),
+            tray.on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                    show_tab(tray.app_handle(), "history");
+                }
+            })
+            .on_menu_event(|app, event| match event.id().as_ref() {
+                "history" => show_tab(app, "history"),
+                "settings" => show_tab(app, "settings"),
                 "quit" => {
                     app.state::<Shared>().sidecar.lock().unwrap().shutdown();
                     app.exit(0);
@@ -724,17 +748,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bar_sits_bottom_centre_when_dictating_and_bottom_left_when_idle() {
+    fn bar_sits_bottom_centre_above_the_taskbar() {
         // 1920 x 1080 screen at 100 %
-        let (x, y, w, h) = bar_rect(0, 0, 1920, 1080, 1.0, true);
+        let (x, y, w, h) = bar_rect(0, 0, 1920, 1080, 1.0);
         assert_eq!((w, h), (600, 96));
         assert_eq!(x, (1920 - 600) / 2);
         assert_eq!(y, 1080 - 96 - 56);
-        let (x, y, w, h) = bar_rect(0, 0, 1920, 1080, 1.0, false);
-        assert_eq!((x, w, h), (12, 150, 48));
-        assert_eq!(y, 1080 - 48 - 56);
         // a second screen to the right, at 150 %: stays on that screen, scaled
-        let (x, y, w, _) = bar_rect(1920, 0, 2880, 1620, 1.5, true);
+        let (x, y, w, _) = bar_rect(1920, 0, 2880, 1620, 1.5);
         assert_eq!(w, 900);
         assert!(x >= 1920 && x + w as i32 <= 1920 + 2880);
         assert!(y + 144 <= 1620);
