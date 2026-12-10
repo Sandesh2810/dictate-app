@@ -221,11 +221,15 @@ class App:
 
     def start_dictation(self) -> None:
         paste.remember_target()
+        # Show the bar at once: opening the microphone takes Windows a moment (0.3 s or more).
+        # It turns from "starting" to listening when the microphone is on.
+        self.bar("starting", "", fresh=True)
         try:
             self.ensure_engine()
         except OSError as e:
             self.press.reset()
             self.status("error", str(e))
+            self.bar_hide_after(self.bar("error", "Speech engine unavailable"), 4000)
             return
         self.engine.send(engine.frame(b"S", json.dumps({"sample_rate": RATE}).encode()))
         try:
@@ -240,7 +244,7 @@ class App:
         self.in_flight = True
         self.clock = Clock()
         self.status("listening", "listening")
-        self.bar("listening", "", fresh=True)
+        self.bar("listening")
 
     def stop_dictation(self) -> None:
         rec, self.recorder = self.recorder, None

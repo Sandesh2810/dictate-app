@@ -205,19 +205,21 @@ class BarShrinkTest(unittest.TestCase):
             bar._resize()
         bar._place = offscreen
         try:
-            bar.set_state("listening", fresh=True)
+            bar.set_state("starting", fresh=True)  # shown before the microphone is open
+            self.assertEqual((bar.state, bar.mini), ("starting", False))
+            bar.set_state("listening")
             self.assertFalse(bar.mini)
-            self.assertEqual(bar.size, (600, 96))
+            self.assertEqual(bar.size, (ui.BAR_W, ui.BAR_H))
             bar.shown_at -= ui.SHRINK_AFTER + 0.1
             bar._render()
             self.assertTrue(bar.mini)
-            self.assertEqual(bar.size, (52, 52))
+            self.assertEqual(bar.size, (ui.DOT, ui.DOT))
             bar.set_state("working", "Fixing grammar…")
             self.assertEqual(bar.state, "hidden")
             bar.set_state("done", "Typed")
             self.assertEqual(bar.state, "hidden")
             bar.set_state("error", "Couldn't type it")
-            self.assertEqual((bar.state, bar.mini, bar.size), ("error", False, (600, 96)))
+            self.assertEqual((bar.state, bar.mini, bar.size), ("error", False, (ui.BAR_W, ui.BAR_H)))
             # a short dictation keeps the full bar and its result
             bar.set_state("listening", fresh=True)
             bar.set_state("working")

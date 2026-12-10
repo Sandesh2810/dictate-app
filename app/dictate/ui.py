@@ -27,13 +27,16 @@ WM_ACTIVATE_OTHER = W.WM_APP + 2   # from a second copy of Dictate: wParam 1 His
 WM_CALL = W.WM_APP + 3
 TIMER_ANIM = 1
 
-# Logical size of the bar window (room around the pill for its shadow) and of the pill.
-BAR_W, BAR_H = 600, 96
-PILL_H = 64
-PILL_RIGHT = 14       # room right of the pill, inside the window, for its shadow
+# Logical size of the bar window (room around the pill for its shadow; the pill is drawn at
+# its right end, and only the pill and its shadow show) and of the pill.
+BAR_W, BAR_H = 400, 56
+PILL_H = 36
+PILL_RIGHT = 10       # room right of the pill, inside the window, for its shadow
+LIVE_W = 266          # pill width while listening
 ABOVE_TASKBAR = 6
 FROM_RIGHT = 8        # gap between the window and the right edge of the screen
-DOT = 52              # logical size of the window when the bar has shrunk to a dot
+DOT = 40              # logical size of the window when the bar has shrunk to a dot
+DISC = 13             # radius of the dot's dark disc
 SHRINK_AFTER = 10.0   # seconds of listening before the bar shrinks to a dot
 
 ID_HISTORY, ID_SETTINGS, ID_QUIT = 1, 2, 3
@@ -51,8 +54,10 @@ def bar_rect(work: tuple[int, int, int, int], scale: float, mini: bool = False) 
 
 class Bar:
     BADGE = {"listening": "LISTENING", "paused": "PAUSED", "working": "POLISHING", "done": "TYPED",
-             "error": "NOT TYPED"}
+             "error": "NOT TYPED", "starting": "STARTING"}
+    LIVE = ("starting", "listening", "paused")  # the states with a timer and buttons
     COLORS = {  # text, fill, ring
+        "starting": ("#c7cbe0", "#23263a", "#8a90a8"),
         "listening": ("#ff5a66", "#3a1016", "#f0444f"),
         "paused": ("#fbbf24", "#3c2808", "#f59e0b"),
         "working": ("#c4b5fd", "#281c50", "#8b5cf6"),
@@ -140,12 +145,12 @@ class Bar:
     def _render(self) -> None:
         if self.state == "hidden":
             return
-        if (self.state in ("listening", "paused") and not self.mini and self.hover is None
+        if (self.state in self.LIVE and not self.mini and self.hover is None
                 and time.monotonic() - self.shown_at >= SHRINK_AFTER):
             self._set_mini(True)
         wd, ht = self.size
         level, elapsed = self.status()
-        if self.state in ("listening", "paused"):
+        if self.state in self.LIVE:
             self.last_elapsed = elapsed
         elapsed = self.last_elapsed
         want = level if self.state == "listening" else 0.12 if self.state == "working" else 0.0
@@ -173,19 +178,38 @@ class Bar:
             W.DeleteDC(mem)
             W.ReleaseDC(None, screen)
 
-    def _pill_width(self) -> float:
-        return 480 if self.state in ("listening", "paused") else 400
+    def _label(self, elapsed: float) -> str:
+        if self.state in self.LIVE:
+            secs = int(elapsed)
+            return f"{secs // 60:02d}:{secs % 60:02d}"
+        if self.state == "done" and self.message:
+            return self.message.upper()
+        return self.BADGE.get(self.state, self.state.upper())
+
+    def _badge_w(self, label: str) -> float:
+        return 62 if self.state in self.LIVE else 26 + 6.3 * len(label)
+
+    def _pill_width(self, label: str = "") -> float:
+        if self.state in self.LIVE:
+            return LIVE_W
+        bw = self._badge_w(label or self._label(0))
+        if self.state == "working":
+            return 38 + bw + 6 + 70 + 12
+        if self.state == "error" and self.message:
+            return min(BAR_W - 2 * PILL_RIGHT, 38 + bw + 8 + 5.6 * len(self.message) + 14)
+        return 38 + bw + 12
 
     def _draw(self, c: gdip.Canvas, elapsed: float) -> None:
         if self.mini:
             self._draw_dot(c)
             return
-        pw = self._pill_width()
+        label = self._label(elapsed)
+        pw = self._pill_width(label)
         px, py = BAR_W - PILL_RIGHT - pw, (BAR_H - PILL_H) / 2
         # soft shadow
-        for i in range(8, 0, -1):
-            b = c.solid(argb("#000000", 0.035))
-            c.round_rect(px - i, py - i + 5, pw + 2 * i, PILL_H + 2 * i, PILL_H / 2 + i, brush=b)
+        for i in range(5, 0, -1):
+            b = c.solid(argb("#000000", 0.04))
+            c.round_rect(px - i, py - i + 3, pw + 2 * i, PILL_H + 2 * i, PILL_H / 2 + i, brush=b)
             gdip.GdipDeleteBrush(b)
         # pill
         b = c.gradient(px, py, px + pw, py + PILL_H,
@@ -195,79 +219,78 @@ class Bar:
         gdip.GdipDeleteBrush(b)
         gdip.GdipDeletePen(border)
 
-        self._draw_mic(c, px + 14, py + 10)
-        x = px + 72
-        # badge
+        self._draw_mic(c, px + 7, py + 5, 26 / 44)
+        x = px + 38
+        live = self.state in self.LIVE
+        # badge: status dot with the timer while listening, else the state's name
         text, fill, ring = self.COLORS.get(self.state, self.COLORS["working"])
-        label = self.BADGE.get(self.state, self.state.upper())
-        if self.state == "done" and self.message:
-            label = self.message.upper()
-        bw = 30 + 7.2 * len(label)
-        fb, rp = c.solid(argb(fill, 0.9)), c.pen(argb(ring), 1.5)
-        c.round_rect(x, py + 9, bw, 20, 10, brush=fb, pen=rp)
+        bw = self._badge_w(label)
+        fb, rp = c.solid(argb(fill, 0.9)), c.pen(argb(ring), 1.2)
+        c.round_rect(x, py + 8, bw, 20, 10, brush=fb, pen=rp)
         gdip.GdipDeleteBrush(fb)
         gdip.GdipDeletePen(rp)
         pulse = 0.35 + 0.65 * (0.5 + 0.5 * math.cos(time.monotonic() * 5.2)) if self.state == "listening" else 1
         dot = c.solid(argb(ring, pulse))
-        c.ellipse(x + 9, py + 15.5, 7, 7, dot)
+        c.ellipse(x + 7, py + 15, 6, 6, dot)
         gdip.GdipDeleteBrush(dot)
-        c.text(label, x + 20, py + 9, bw - 22, 20, 10.5, argb(text), bold=True)
-        # timer or message
-        if self.state == "error" and self.message:
-            c.text(self.message, x, py + 32, pw - 92, 24, 12.5, argb("#c7cbe0"))
-        else:
-            secs = int(elapsed)
-            c.text(f"{secs // 60:02d}:{secs % 60:02d}", x, py + 30, 90, 26, 20, argb("#f4f6fb"))
-        if self.state in ("listening", "paused", "working"):
-            self._draw_wave(c, px + 176, py + 6, 170 if self.state != "working" else pw - 196, PILL_H - 12)
+        c.text(label, x + 16, py + 8, bw - 18, 20, 10.5 if live else 9.5, argb(text), bold=True)
+        wx = x + bw + 6
+        if live:
+            self._draw_wave(c, wx, py + 5, 64, PILL_H - 10)
+        elif self.state == "working":
+            self._draw_wave(c, wx, py + 5, px + pw - 12 - wx, PILL_H - 10)
+        elif self.state == "error" and self.message:
+            c.text(self.message, x + bw + 8, py, px + pw - 12 - (x + bw + 8), PILL_H, 10.5, argb("#c7cbe0"))
         self._buttons = {}
-        if self.state in ("listening", "paused"):
-            bx = px + pw - 120
-            for name in ("pause", "finish", "cancel"):
-                self._draw_button(c, name, bx + 16, py + PILL_H / 2)
-                bx += 38
+        if live:
+            for i, name in enumerate(("pause", "finish", "cancel")):
+                self._draw_button(c, name, px + pw - 23 - 25 * (2 - i), py + PILL_H / 2)
+
+    def _draw_mic(self, c, x, y, k=1.0) -> None:
+        """The microphone logo in a 44 x 44 box at (x, y), scaled by k."""
+        def X(v): return x + v * k
+        def Y(v): return y + v * k
+        grad = c.gradient(x, y, x, Y(44), [(0, argb("#ff7ac8")), (0.5, argb("#c38bff")), (1, argb("#6f8dff"))])
+        pen = c.pen(grad, 2.4 * k, brush=True)
+        body = c.gradient(x, y, x, Y(30), [(0, argb("#ffb2dc")), (0.6, argb("#d7a6ff")), (1, argb("#8fa2ff"))])
+        c.round_rect(X(15), Y(4), 14 * k, 22 * k, 7 * k, brush=body)
+        c.arc(X(10), Y(10), 24 * k, 22 * k, 0, 180, pen)
+        c.line(X(22), Y(32), X(22), Y(38), pen)
+        c.line(X(16), Y(38), X(28), Y(38), pen)
+        pink, violet = c.pen(argb("#ff4d79"), 2.2 * k), c.pen(argb("#a78bfa"), 2.2 * k)
+        c.arc(X(4), Y(8), 14 * k, 22 * k, 120, 120, pink)
+        c.arc(X(26), Y(8), 14 * k, 22 * k, -60, 120, violet)
+        for o in (grad, body):
+            gdip.GdipDeleteBrush(o)
+        for p in (pen, pink, violet):
+            gdip.GdipDeletePen(p)
 
     def _draw_dot(self, c) -> None:
         """The shrunk bar: a dark disc with a pulsing dot, red while listening, amber when
         paused, and a ring that follows your voice. Click it for the full bar."""
         cx = cy = DOT / 2
+        d = DISC
         _text, _fill, ring = self.COLORS["paused" if self.state == "paused" else "listening"]
-        for i in range(6, 0, -1):  # soft shadow
+        for i in range(5, 0, -1):  # soft shadow
             b = c.solid(argb("#000000", 0.05))
-            c.ellipse(cx - 16 - i, cy - 16 - i + 3, 2 * (16 + i), 2 * (16 + i), b)
+            c.ellipse(cx - d - i, cy - d - i + 2, 2 * (d + i), 2 * (d + i), b)
             gdip.GdipDeleteBrush(b)
-        disc = c.gradient(cx - 16, cy - 16, cx + 16, cy + 16, [(0, argb("#1a1542")), (1, argb("#0c0f1f"))])
+        disc = c.gradient(cx - d, cy - d, cx + d, cy + d, [(0, argb("#1a1542")), (1, argb("#0c0f1f"))])
         border = c.pen(argb("#ffffff", 0.14) if self.hover is None else argb("#ffffff", 0.4), 1)
-        c.ellipse(cx - 16, cy - 16, 32, 32, disc)
-        c.arc(cx - 16, cy - 16, 32, 32, 0, 360, border)
+        c.ellipse(cx - d, cy - d, 2 * d, 2 * d, disc)
+        c.arc(cx - d, cy - d, 2 * d, 2 * d, 0, 360, border)
         gdip.GdipDeleteBrush(disc)
         gdip.GdipDeletePen(border)
         if self.state == "listening":
-            r = 8 + 6 * self.level  # voice ring
-            p = c.pen(argb(ring, 0.25 + 0.5 * self.level), 2)
+            r = 6.5 + 5 * self.level  # voice ring
+            p = c.pen(argb(ring, 0.25 + 0.5 * self.level), 1.6)
             c.arc(cx - r, cy - r, 2 * r, 2 * r, 0, 360, p)
             gdip.GdipDeletePen(p)
         pulse = 0.45 + 0.55 * (0.5 + 0.5 * math.cos(time.monotonic() * 5.2)) if self.state == "listening" else 1
         dot = c.solid(argb(ring, pulse))
-        c.ellipse(cx - 5, cy - 5, 10, 10, dot)
+        c.ellipse(cx - 4, cy - 4, 8, 8, dot)
         gdip.GdipDeleteBrush(dot)
-        self._buttons = {"expand": (cx, cy, 16)}
-
-    def _draw_mic(self, c, x, y) -> None:
-        grad = c.gradient(x, y, x, y + 44, [(0, argb("#ff7ac8")), (0.5, argb("#c38bff")), (1, argb("#6f8dff"))])
-        pen = c.pen(grad, 2.4, brush=True)
-        body = c.gradient(x, y, x, y + 30, [(0, argb("#ffb2dc")), (0.6, argb("#d7a6ff")), (1, argb("#8fa2ff"))])
-        c.round_rect(x + 15, y + 4, 14, 22, 7, brush=body)
-        c.arc(x + 10, y + 10, 24, 22, 0, 180, pen)
-        c.line(x + 22, y + 32, x + 22, y + 38, pen)
-        c.line(x + 16, y + 38, x + 28, y + 38, pen)
-        pink, violet = c.pen(argb("#ff4d79"), 2.2), c.pen(argb("#a78bfa"), 2.2)
-        c.arc(x + 4, y + 8, 14, 22, 120, 120, pink)
-        c.arc(x + 26, y + 8, 14, 22, -60, 120, violet)
-        for o in (grad, body):
-            gdip.GdipDeleteBrush(o)
-        for p in (pen, pink, violet):
-            gdip.GdipDeletePen(p)
+        self._buttons = {"expand": (cx, cy, d)}
 
     def _draw_wave(self, c, x, y, wd, ht) -> None:
         grad = c.gradient(x, 0, x + wd, 0, [(0, argb("#2f6bff")), (0.2, argb("#3fb6ff")), (0.4, argb("#7d7bff")),
@@ -278,7 +301,7 @@ class Bar:
         t = self.t
         for k in range(5):
             # a few moving bumps, quiet at both ends
-            pen = c.pen(grad, 2.0, brush=True)
+            pen = c.pen(grad, 1.5, brush=True)
             ph, f = k * 1.1 + t * (1 + k * 0.1), 2.0 + k * 0.22
             sc = 0.55 + 0.45 * math.cos((k / 4 - 0.5) * math.pi)
             pts = []
@@ -290,8 +313,8 @@ class Bar:
             gdip.GdipDeletePen(pen)
         gdip.GdipDeleteBrush(grad)
 
-    def _draw_button(self, c, name, cx, cy) -> None:
-        r = 16
+    def _draw_button(self, c, name, cx, cy, r=11) -> None:
+        k = r / 16  # the icons were drawn for a 16 px radius
         self._buttons[name] = (cx, cy, r)
         if name == "finish":
             b = c.gradient(cx - r, cy - r, cx + r, cy + r, [(0, argb("#ff7ac8")), (1, argb("#8f7bff"))])
@@ -304,21 +327,21 @@ class Bar:
         col = argb("#ffffff") if name == "finish" or self.hover == name else argb("#c7cbe0")
         if name == "pause" and self.state == "paused":   # play
             b = c.solid(col)
-            c.polygon([(cx - 3.5, cy - 6), (cx - 3.5, cy + 6), (cx + 6, cy)], b)
+            c.polygon([(cx - 3.5 * k, cy - 6 * k), (cx - 3.5 * k, cy + 6 * k), (cx + 6 * k, cy)], b)
             gdip.GdipDeleteBrush(b)
         elif name == "pause":
             b = c.solid(col)
-            c.round_rect(cx - 5.5, cy - 6, 3.5, 12, 1, brush=b)
-            c.round_rect(cx + 2, cy - 6, 3.5, 12, 1, brush=b)
+            c.round_rect(cx - 5.5 * k, cy - 6 * k, 3.5 * k, 12 * k, 1, brush=b)
+            c.round_rect(cx + 2 * k, cy - 6 * k, 3.5 * k, 12 * k, 1, brush=b)
             gdip.GdipDeleteBrush(b)
         elif name == "finish":
-            p = c.pen(col, 2.3)
-            c.lines([(cx - 5, cy + 0.5), (cx - 1.5, cy + 4), (cx + 5.5, cy - 4)], p)
+            p = c.pen(col, 2.3 * k)
+            c.lines([(cx - 5 * k, cy + 0.5 * k), (cx - 1.5 * k, cy + 4 * k), (cx + 5.5 * k, cy - 4 * k)], p)
             gdip.GdipDeletePen(p)
         else:
-            p = c.pen(col, 2)
-            c.line(cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5, p)
-            c.line(cx + 4.5, cy - 4.5, cx - 4.5, cy + 4.5, p)
+            p = c.pen(col, 2 * k)
+            c.line(cx - 4.5 * k, cy - 4.5 * k, cx + 4.5 * k, cy + 4.5 * k, p)
+            c.line(cx + 4.5 * k, cy - 4.5 * k, cx - 4.5 * k, cy + 4.5 * k, p)
             gdip.GdipDeletePen(p)
 
     # ---------------------------------------------------------------- input

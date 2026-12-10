@@ -8,7 +8,7 @@ from pathlib import Path
 from dictate import engine, history, keys
 from dictate import settings as cfg
 from dictate.app import Clock
-from dictate.ui import bar_rect
+from dictate.ui import BAR_H, BAR_W, DOT, bar_rect
 
 LCTRL, RCTRL, LALT, RALT, LSHIFT, C, T, SPACE = 0xA2, 0xA3, 0xA4, 0xA5, 0xA0, 0x43, 0x54, 0x20
 P, R, I = keys.PRESSED, keys.RELEASED, keys.INTERRUPTED
@@ -256,17 +256,17 @@ class MiscTest(unittest.TestCase):
 
     def test_bar_sits_bottom_right_above_the_clock(self):
         x, y, w, h = bar_rect((0, 0, 1920, 1032), 1.0)  # 1080 screen, 48 px taskbar
-        self.assertEqual((w, h), (600, 96))
+        self.assertEqual((w, h), (BAR_W, BAR_H))
         self.assertEqual(x + w, 1920 - 8)
         self.assertEqual(y + h, 1032 - 6)
         x, y, w, h = bar_rect((1920, 0, 1920 + 2880, 1548), 1.5)  # second screen at 150 %
-        self.assertEqual(w, 900)
+        self.assertEqual(w, round(BAR_W * 1.5))
         self.assertEqual(x + w, 1920 + 2880 - 12)
         self.assertTrue(1920 <= x and y + h <= 1548)
 
     def test_dot_sits_in_the_same_corner(self):
         x, y, w, h = bar_rect((0, 0, 1920, 1032), 1.0, mini=True)
-        self.assertEqual((w, h), (52, 52))
+        self.assertEqual((w, h), (DOT, DOT))
         self.assertEqual((x + w, y + h), (1920 - 8, 1032 - 6))
 
     def test_clock_leaves_out_paused_time(self):
