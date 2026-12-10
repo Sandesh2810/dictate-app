@@ -332,6 +332,7 @@ class App:
             "words": cfg.read_words(self.data_dir),
             "keys": [{"id": i, "label": label} for i, label in keys.CHOICES],
             "styles": [{"id": i, "label": label} for i, label in cfg.STYLES],
+            "models": [{"id": i, "label": label} for i, label, _ in cfg.MODELS],
             "settings_file": str(self.settings_path),
             "words_file": str(cfg.words_path(self.data_dir)),
             "key_available": self.hook_installed,
@@ -382,6 +383,7 @@ class App:
         new = cfg.Settings(key=str(settings.get("key", "")).strip(),
                            shortcut=str(settings.get("shortcut", "")).strip().lower(),
                            style=str(settings.get("style", "")),
+                           model=str(settings.get("model") or "best"),
                            mic_ready=settings.get("mic_ready") is True)
         new.validate()
         if self.recorder:
@@ -401,8 +403,8 @@ class App:
         self.settings = new
         self.apply_keys(new)
         self.apply_mic(new)
-        if words_changed or new.style != old.style:
-            # the engine reads the style and word list when it starts: restart it now
+        if words_changed or new.style != old.style or new.model != old.model:
+            # the engine reads the style, model and word list when it starts: restart it now
             self.engine.args = self.engine_args(new)
             self.engine.shutdown()
             self.status("working", "restarting the engine")

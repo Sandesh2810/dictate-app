@@ -120,3 +120,31 @@ class StatsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepeatRemovalTests(unittest.TestCase):
+    def test_accidental_repeats_go(self):
+        from dictation_eval.providers import prepare
+        cases = {
+            "I I think we should we should move it": "I think we should move it",
+            "the the the uh the dashboard is down": "the dashboard is down",
+            "the meeting is at the meeting is at three": "the meeting is at three",
+            "can you can you send it": "can you send it",
+            "we we don't need to don't need to change it": "we don't need to change it",
+            "Hello, hello, can you hear me": "Hello, can you hear me",
+            "um so the report is ready": "so the report is ready",
+        }
+        for raw, want in cases.items():
+            self.assertEqual(prepare(raw), want, raw)
+
+    def test_meaningful_doubles_stay(self):
+        from dictation_eval.providers import prepare
+        for t in ["I think that that approach will work", "she had had enough",
+                  "what it is is a bug", "it was a very very long day", "no no no don't",
+                  "call 4 4 5 2", "back in twenty twenty two", "go go go"]:
+            self.assertEqual(prepare(t), t)
+
+    def test_offline_cleanup_uses_it(self):
+        from dictation_eval.providers import RuleCleanup
+        self.assertEqual(RuleCleanup().clean("um I I think the the uh the plan is fine").text,
+                         "I think the plan is fine.")

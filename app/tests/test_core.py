@@ -163,7 +163,12 @@ class SettingsTest(unittest.TestCase):
                 cfg.Settings(*bad).validate()
 
     def test_engine_args_and_label(self):
-        self.assertEqual(cfg.Settings("ctrlalt", "", "grammar").engine_args(), ["--style", "grammar"])
+        self.assertEqual(cfg.Settings("ctrlalt", "", "grammar").engine_args(),
+                         ["--style", "grammar", "--model", "claude-sonnet-5-5"])
+        self.assertEqual(cfg.Settings("ctrlalt", "", "light", model="fast").engine_args(),
+                         ["--style", "light", "--model", "claude-haiku-5-5"])
+        with self.assertRaises(ValueError):
+            cfg.Settings(model="huge").validate()
         self.assertEqual(cfg.Settings("ctrlalt", "", "rules").engine_args(), ["--cleanup", "rules"])
         self.assertEqual(cfg.Settings("ctrlalt", "ctrl+shift+space", "light").label(), "Ctrl + Alt or Ctrl+Shift+Space")
         self.assertEqual(cfg.Settings("off", "alt+space", "light").label(), "Alt+Space")

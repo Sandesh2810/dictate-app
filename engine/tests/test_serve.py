@@ -73,7 +73,7 @@ class ServeTests(EngineCase):
         self.assertEqual(ws.bytes, 2 * len(SPEECH))
         self.assertEqual(code, 0)
         body = json.loads([r for r in self.http.requests if r["path"] == "/v1/messages"][0]["body"])
-        self.assertIn("Target app: Slack", body["messages"][0]["content"])
+        self.assertIn("Target app: Slack", body["messages"][-1]["content"])
 
     async def test_cancel_discards_the_dictation(self):
         async with WSStub() as ws:

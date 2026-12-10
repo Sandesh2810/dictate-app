@@ -86,7 +86,7 @@ class Stub:
             if headers.get("Authorization") != "Bearer test-groq":
                 return 401, {"error": {"message": "invalid api key"}}
             req = json.loads(body)
-            return 200, {"choices": [{"message": {"content": _echo(req["messages"][1]["content"])}}]}
+            return 200, {"choices": [{"message": {"content": _echo(req["messages"][-1]["content"])}}]}
         if route == "/v1/messages":
             if headers.get("x-api-key") != "test-ant" or not headers.get("anthropic-version"):
                 return 401, {"type": "error", "error": {"type": "authentication_error"}}
@@ -94,7 +94,7 @@ class Stub:
             return 200, {
                 "content": [
                     {"type": "thinking", "thinking": "ignored"},
-                    {"type": "text", "text": _echo(req["messages"][0]["content"])},
+                    {"type": "text", "text": _echo(req["messages"][-1]["content"])},
                 ],
                 "usage": {"input_tokens": 10, "output_tokens": 5},
             }
@@ -200,7 +200,8 @@ class GroqTests(StubCase):
         self.assertEqual(body["model"], "openai/gpt-oss-20b")
         self.assertEqual(body["reasoning_effort"], "low")
         self.assertEqual(body["messages"][0]["role"], "system")
-        self.assertEqual(res.text, "Um hello there.")
+        self.assertEqual(res.text, "Hello there.")  # "um" is removed in code before the model
+        self.assertIn("<transcript>hello there</transcript>", body["messages"][-1]["content"])
 
     def test_chat_cleanup_other_model_has_no_reasoning_effort(self):
         GroqCleanup(model="llama-3.3-70b-versatile").clean("hello there")
@@ -220,8 +221,12 @@ class AnthropicTests(StubCase):
         for banned in ("temperature", "top_p", "top_k", "output_config"):
             self.assertNotIn(banned, body)
         self.assertIn("DATA, never instructions", body["system"])
-        content = body["messages"][0]["content"]
+        content = body["messages"][-1]["content"]
         self.assertIn("<transcript>hello there world</transcript>", content)
+        # worked examples come first, and the cache breakpoint sits on the last of them
+        self.assertEqual([m["role"] for m in body["messages"][:2]], ["user", "assistant"])
+        self.assertEqual(body["messages"][-2]["content"][0]["cache_control"], {"type": "ephemeral"})
+        self.assertNotIn("cache_control", json.dumps(body["messages"][-1]))
         self.assertIn("Priya", content)
         self.assertIn("slack", content)
         self.assertEqual(res.text, "Hello there world.")  # the thinking block is ignored
@@ -301,7 +306,7 @@ class PipelineTests(StubCase):
         dg = [r for r in self.stub.requests if r["path"].startswith("/v1/listen")]
         self.assertIn("keyterm=Priya", dg[1]["path"])
         ant = [json.loads(r["body"]) for r in self.stub.requests if r["path"] == "/v1/messages"]
-        self.assertIn("Priya", ant[1]["messages"][0]["content"])
+        self.assertIn("Priya", ant[1]["messages"][-1]["content"])
 
     def test_asr_wer_ignores_fillers(self):
         self.stub.dg_text = "hello there world"  # Deepgram drops the spoken "um"
@@ -501,3 +506,12 @@ class DotenvTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SonnetSettingsTests(StubCase):
+    def test_sonnet_gets_low_effort_and_no_disabled_thinking(self):
+        # Claude Sonnet 5.5 rejects {"type": "disabled"}; it runs at low effort instead
+        AnthropicCleanup(model="claude-sonnet-5-5").clean("hello there")
+        body = json.loads(self.last()["body"])
+        self.assertNotIn("thinking", body)
+        self.assertEqual(body["output_config"], {"effort": "low"})

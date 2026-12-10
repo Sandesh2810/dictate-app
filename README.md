@@ -1,7 +1,15 @@
 # Dictate
 
-Hold a key, talk, let go: what you said is typed into whatever app you are using, with the
-grammar and punctuation fixed. Windows 10 and 11.
+Hold a key, talk, let go: what you said is typed into whatever app you are using, cleaned up
+the way you meant it. Windows 10 and 11.
+
+* **Repeated words and restarts are dropped**: "I I think we should we should move it" types
+  "I think we should move it", and "can you could you send it" types "Could you send it?".
+  Repeats that mean something stay ("that that approach", "had had", "very, very").
+* **Fillers and self-corrections are handled**: "um", "uh"; "Tuesday, sorry, I mean Wednesday"
+  keeps only Wednesday.
+* **Grammar, punctuation and misheard words are fixed**: "she don't have access" becomes "She
+  doesn't have access"; "their going to review it" becomes "They're going to review it".
 
 ![Dictate](branding/dictate-listening-4k.png)
 
@@ -45,8 +53,9 @@ Keys are stored encrypted in Windows Credential Manager and never shown again af
   key while holding them cancels that dictation.
 * **History** keeps every dictation, so nothing is lost if an app or the engine stops; copy any
   entry back out from there. You can clear it (with undo).
-* **Settings**: the dictation key, a shortcut, the cleanup style (grammar, light, or no AI), your
-  word list of names and jargon, and starting with Windows.
+* **Settings**: the dictation key, a shortcut, the cleanup style (grammar, light, or no AI), the
+  AI model (Best: Claude Sonnet 5.5, the default; or Cheapest: Claude Haiku 5.5), your word list
+  of names and jargon, and starting with Windows.
 
 ## Privacy
 
@@ -60,7 +69,8 @@ nothing. Details: [privacy policy](docs/privacy-policy.md) and the NOTICE.txt in
 Dictate app (Python, app/dictate)               Speech engine (Python, engine/)
   key pressed   -> start ---------------------> opens a live Deepgram stream
   microphone    -> 16 kHz audio frames -------> streamed while you talk
-  key released  -> end -----------------------> final transcript -> Claude grammar pass
+  key released  -> end -----------------------> final transcript -> repeats removed in code
+                                                  -> Claude cleanup and grammar pass
   types the text <- result <-------------------  (falls back to batch transcription and
                                                   rule-based cleanup if a service fails)
 ```

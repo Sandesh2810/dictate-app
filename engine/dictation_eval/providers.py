@@ -251,7 +251,15 @@ SYSTEM_PROMPT = (
     "You are a dictation post-processor. The user message holds a raw speech transcript "
     "inside <transcript> tags. Output ONLY the cleaned text, nothing else.\n"
     "Rules:\n"
-    "- Remove filler words (um, uh, er) and false starts.\n"
+    "- Remove filler words (um, uh, er, hmm).\n"
+    "- Remove words and phrases the speaker repeated by accident: stutters (\"I I think\"), "
+    "doubled words (\"the the\", \"keeps keeps\") and repeated phrases (\"can you can you\", "
+    "\"the meeting is at the meeting is at\"). Keep one copy.\n"
+    "- Keep a repetition that is grammatical or deliberate: \"that that approach\", "
+    "\"had had\", emphasis such as \"very, very\" or \"no, no, no\".\n"
+    "- Remove false starts: when the speaker begins a phrase, drops it and starts again with "
+    "other words (\"we should we must\", \"can you could you\", \"I think the I believe the\"), "
+    "keep only the restarted version.\n"
     "- When the speaker corrects themselves (\"no wait\", \"I mean\", \"actually make that\"), "
     "keep only the corrected version.\n"
     "- Add punctuation and capitalisation; fix the casing of proper nouns.\n"
@@ -270,12 +278,95 @@ SYSTEM_PROMPT = (
 GRAMMAR_PROMPT = SYSTEM_PROMPT.replace(
     "- Never add, drop or reword content words.",
     "- Fix clear grammar mistakes (subject-verb agreement, tense, missing articles, "
-    "run-on sentences) with the smallest change that fixes them. Keep the speaker's "
-    "words, tone and meaning. Do not otherwise add, drop or reword content words.",
+    "pronoun case, run-on sentences, word order that is ungrammatical) with the smallest "
+    "change that fixes them. Keep the speaker's words, tone and meaning.\n"
+    "- Fix a word the speech recognizer clearly misheard when the sentence makes the intended "
+    "word certain: sound-alikes (their/they're, except/accept, sails/sales, should of/should "
+    "have) and a preferred spelling heard slightly wrong. If you are not sure, keep the word.\n"
+    "- Do not otherwise add, drop or reword content words.",
 )
 assert GRAMMAR_PROMPT != SYSTEM_PROMPT
 
 STYLES = {"light": SYSTEM_PROMPT, "grammar": GRAMMAR_PROMPT}
+
+# Worked examples sent before the transcript (user/assistant turns). They teach the fast model
+# the edits the rules describe far more reliably than the rules alone. Keep them different from
+# the sentences in samples/, so the eval still measures the real thing.
+_EXAMPLES_COMMON = [
+    ("um so the client wants wants a refund i mean a partial refund",
+     "So the client wants a partial refund."),
+    ("we can we could ship it on Friday if if the tests pass",
+     "We could ship it on Friday if the tests pass."),
+    ("I think that that plan is fine and the the timeline is is very very tight",
+     "I think that that plan is fine, and the timeline is very, very tight."),
+    ("I won't I won't be able to join the the standup tomorrow",
+     "I won't be able to join the standup tomorrow."),
+    ("what time does the store close", "What time does the store close?"),
+]
+_EXAMPLES_GRAMMAR = [
+    ("there going to send the quote later and me and her will review it",
+     "They're going to send the quote later, and she and I will review it."),
+    ("the invoices was paid but the client have not confirmed",
+     "The invoices were paid, but the client has not confirmed."),
+]
+EXAMPLES = {"light": _EXAMPLES_COMMON, "grammar": _EXAMPLES_COMMON + _EXAMPLES_GRAMMAR}
+
+
+# Single words that are often doubled on purpose or by grammar ("that that", "had had",
+# "is is", "very very", "no no"): the code below leaves these to the model.
+_KEEP_DOUBLE = {
+    "that", "had", "is", "very", "really", "many", "much", "more", "so", "no", "yes", "yeah",
+    "bye", "ha", "too", "far", "long", "please", "again", "ok", "okay", "go", "come", "on",
+    "now", "well", "oh", "hey", "hi", "wow", "zero", "one", "two", "three", "four", "five",
+    "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen",
+    "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty",
+    "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "do", "did", "knock",
+}
+
+
+def _word(w: str) -> str:
+    return re.sub(r"[^\w']", "", w.lower())
+
+
+_HESITATIONS = {"um", "uh", "erm", "uhm", "umm", "uhh"}
+
+
+def prepare(text: str) -> str:
+    """The safe, mechanical part of the cleanup, done in code before the model sees the text:
+    hesitation sounds out, then accidental repeats (which the hesitations often split:
+    "the uh the")."""
+    words = [w for w in text.split() if _word(w) not in _HESITATIONS]
+    return drop_repeats(" ".join(words))
+
+
+def drop_repeats(text: str, max_phrase: int = 6) -> str:
+    """Remove words and phrases said twice in a row by accident: "I I think", "the the",
+    "can you can you send". A phrase of two or more words repeated straight away is always a
+    slip; a single doubled word is kept when it is one of _KEEP_DOUBLE or a number."""
+    words = text.split()
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        out.append(words[i])
+        i += 1
+        changed = True
+        while changed:  # after each word, drop any phrase that just repeated (longest first)
+            changed = False
+            for n in range(min(max_phrase, len(out) // 2), 0, -1):
+                a = [_word(w) for w in out[-2 * n:-n]]
+                b = [_word(w) for w in out[-n:]]
+                if a != b or not all(a):
+                    continue
+                if n == 1 and (a[0] in _KEEP_DOUBLE or any(c.isdigit() for c in a[0])):
+                    continue
+                # keep the first copy's capital and the second copy's punctuation
+                # ("Hello, hello, can" -> "Hello, can")
+                if out[-2 * n][:1].isupper():
+                    out[-n] = out[-n][:1].upper() + out[-n][1:]
+                del out[-2 * n:-n]
+                changed = True
+                break
+    return " ".join(out)
 
 
 def guard_ok(raw: str, out: str) -> bool:
@@ -305,13 +396,7 @@ class RuleCleanup:
     def clean(self, text: str, terms=None, app=None) -> CleanupResult:
         t0 = time.perf_counter()
         words = [w for w in text.split() if re.sub(r"\W", "", w.lower()) not in _FILLERS]
-        out: list[str] = []
-        for w in words:
-            if (out and len(w) <= 4
-                    and out[-1].lower().strip(",.") == w.lower().strip(",.")):
-                continue  # stutter: "we we"
-            out.append(w)
-        s = " ".join(out)
+        s = drop_repeats(" ".join(words))
         s = re.sub(r"\bi\b", "I", s)
         for t in terms or []:
             s = re.sub(r"(?<!\w)" + re.escape(t) + r"(?!\w)", t, s, flags=re.IGNORECASE)
@@ -331,10 +416,19 @@ class _LLMCleanup:
         if style not in STYLES:
             raise ProviderError(f"unknown style '{style}' (choose: {', '.join(STYLES)})")
         self.system = STYLES[style]
+        self.examples = EXAMPLES[style]
         self._post = http_post  # swappable transport (the engine uses a keep-alive client)
 
     def _call(self, text: str, terms, app) -> tuple[str, dict]:
         raise NotImplementedError
+
+    def _messages(self, text: str, terms, app) -> list[dict]:
+        msgs: list[dict] = []
+        for raw, clean in self.examples:
+            msgs.append({"role": "user", "content": f"<transcript>{raw}</transcript>"})
+            msgs.append({"role": "assistant", "content": clean})
+        msgs.append({"role": "user", "content": self._user_message(text, terms, app)})
+        return msgs
 
     def _user_message(self, text: str, terms, app) -> str:
         extra = ""
@@ -346,12 +440,20 @@ class _LLMCleanup:
 
     def clean(self, text: str, terms=None, app=None) -> CleanupResult:
         t0 = time.perf_counter()
+        text = prepare(text)
         out, meta = self._call(text, terms, app)
         dt = time.perf_counter() - t0
         out = out.strip()
         if self.guard and not guard_ok(text, out):
             return CleanupResult(text, dt, fell_back=True, meta={**meta, "rejected": out[:200]})
         return CleanupResult(out, dt, False, meta)
+
+
+# How to keep thinking out of the way, per model (None: send no thinking setting). Claude
+# Sonnet 5.5 rejects {"type": "disabled"}; at low effort with the default (adaptive) setting it
+# measured faster here (0.6 s median) than with {"type": "between_tools"} (0.9 s).
+_THINKING_OFF = {"claude-sonnet-5-5": None}
+_DEFAULT_EFFORT = {"claude-sonnet-5-5": "low"}
 
 
 class AnthropicCleanup(_LLMCleanup):
@@ -366,17 +468,31 @@ class AnthropicCleanup(_LLMCleanup):
         self.thinking_param = thinking_param
         self.effort = effort  # optional output_config.effort: low|medium|high|xhigh|max
 
+    @staticmethod
+    def _cached(msgs: list[dict]) -> list[dict]:
+        """Cache the fixed part of every request (the rules and the worked examples): a cache
+        breakpoint on the last example, so only the transcript itself is billed in full when
+        dictations come within a few minutes of each other."""
+        if len(msgs) >= 3:
+            last = msgs[-2]
+            msgs[-2] = {"role": last["role"], "content": [
+                {"type": "text", "text": last["content"], "cache_control": {"type": "ephemeral"}}]}
+        return msgs
+
     def _call(self, text, terms, app):
         body = {
             "model": self.model,
             "max_tokens": 1024,
             "system": self.system,
-            "messages": [{"role": "user", "content": self._user_message(text, terms, app)}],
+            "messages": self._cached(self._messages(text, terms, app)),
         }
-        if self.thinking_param:
-            body["thinking"] = {"type": "disabled"}  # dictation needs no reasoning latency
-        if self.effort:
-            body["output_config"] = {"effort": self.effort}
+        if self.thinking_param:  # dictation needs no reasoning latency
+            off = _THINKING_OFF.get(self.model, {"type": "disabled"})
+            if off is not None:
+                body["thinking"] = off
+        effort = self.effort or _DEFAULT_EFFORT.get(self.model)
+        if effort:
+            body["output_config"] = {"effort": effort}
         headers = {
             "x-api-key": _key("ANTHROPIC_API_KEY"),
             "anthropic-version": "2023-06-01",
@@ -385,6 +501,8 @@ class AnthropicCleanup(_LLMCleanup):
         url = _base("ANTHROPIC_BASE_URL", "https://api.anthropic.com") + "/v1/messages"
         j = self._post(url, headers, json.dumps(body).encode("utf-8"), self.timeout)
         out = "".join(b.get("text", "") for b in j.get("content", []) if b.get("type") == "text")
+        if j.get("stop_reason") == "refusal":
+            out = ""  # declined: the guard falls back to the prepared text
         return out, {"model": self.model, "usage": j.get("usage", {})}
 
 
@@ -403,7 +521,7 @@ class GroqCleanup(_LLMCleanup):
             "temperature": 0.2,
             "messages": [
                 {"role": "system", "content": self.system},
-                {"role": "user", "content": self._user_message(text, terms, app)},
+                *self._messages(text, terms, app),
             ],
         }
         if self.model.startswith("openai/gpt-oss"):

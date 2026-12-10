@@ -143,6 +143,12 @@
 
       <fieldset id="styles"><legend>Cleanup</legend></fieldset>
 
+      <fieldset id="models"><legend>AI model for cleanup</legend>
+        <span class="help" style="display:block">Best removes repeated words and restarts and fixes
+          misheard words most reliably. Both are equally fast. Prices are what Anthropic charges your
+          API key; the lower figure applies when dictations come within 5 minutes of each other.</span>
+      </fieldset>
+
       <label class="field">Your word list
         <textarea id="words" spellcheck="false"></textarea>
         <span class="help">One name, product or spelling per line, written the way you want it to appear.
@@ -315,6 +321,12 @@
       r.type = "radio"; r.name = "style"; r.value = s.id; r.checked = s.id === d.settings.style;
       l.append(r, document.createTextNode(s.label)); $("styles").append(l);
     }
+    $("models").querySelectorAll("label").forEach((l) => l.remove());
+    for (const m of d.models || []) {
+      const l = document.createElement("label"), r = document.createElement("input");
+      r.type = "radio"; r.name = "model"; r.value = m.id; r.checked = m.id === (d.settings.model || "best");
+      l.append(r, document.createTextNode(m.label)); $("models").append(l);
+    }
     $("autostart").checked = d.autostart;
     $("micready").checked = !!d.settings.mic_ready;
     if (!d.installed) $("autostarthelp").textContent =
@@ -367,10 +379,11 @@
   $("form").onsubmit = async (ev) => {
     ev.preventDefault();
     const style = document.querySelector('input[name="style"]:checked')?.value ?? "grammar";
+    const model = document.querySelector('input[name="model"]:checked')?.value ?? "best";
     $("save").disabled = true; $("msg").className = ""; $("msg").textContent = "Saving…";
     try {
       const label = await invoke("save_settings", {
-        settings: { key: $("key").value, shortcut: $("shortcut").value, style, mic_ready: $("micready").checked },
+        settings: { key: $("key").value, shortcut: $("shortcut").value, style, model, mic_ready: $("micready").checked },
         words: $("words").value,
         autostart: $("autostart").checked,
       });

@@ -15,7 +15,14 @@ from . import keys
 STYLES = [
     ("grammar", "Clean up and fix grammar (Claude)"),
     ("light", "Clean up only: punctuation, fillers, corrections (Claude)"),
-    ("rules", "No AI: remove fillers and add a full stop (offline, instant)"),
+    ("rules", "No AI: remove fillers and repeated words, add a full stop (offline, instant)"),
+]
+
+# Which Claude model does the cleanup. "best" understands repeats, restarts and misheard words
+# far better; measured just as fast (0.65 s median) but costs more per dictation.
+MODELS = [
+    ("best", "Best: Claude Sonnet 5.5 (about $0.25-2.70 per 1,000 dictations)", "claude-sonnet-5-5"),
+    ("fast", "Cheapest: Claude Haiku 5.5 (about $0.02-0.15 per 1,000 dictations)", "claude-haiku-5-5"),
 ]
 
 
@@ -33,17 +40,23 @@ class Settings:
     shortcut: str = "ctrl+shift+space"   # regular shortcut; "" for none
     style: str = "grammar"               # from STYLES
     mic_ready: bool = False              # keep the microphone open for an instant start
+    model: str = "best"                  # from MODELS
 
     def validate(self) -> None:
         combo = keys.parse_key(self.key)
         shortcut = keys.parse_shortcut(self.shortcut)
         if self.style not in dict(STYLES):
             raise ValueError(f"unknown cleanup style '{self.style}'")
+        if self.model not in {m[0] for m in MODELS}:
+            raise ValueError(f"unknown model '{self.model}'")
         if combo is None and shortcut is None:
             raise ValueError("choose a dictation key or a shortcut, or you will have no way to dictate")
 
     def engine_args(self) -> list[str]:
-        return ["--cleanup", "rules"] if self.style == "rules" else ["--style", self.style]
+        if self.style == "rules":
+            return ["--cleanup", "rules"]
+        model = {m[0]: m[2] for m in MODELS}[self.model]
+        return ["--style", self.style, "--model", model]
 
     def label(self) -> str:
         parts = []
