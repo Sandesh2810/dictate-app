@@ -29,6 +29,31 @@ def command(minimized: bool) -> str:
     return f'"{exe}" -m dictate' + (" --minimized" if minimized else "")
 
 
+def current() -> str | None:
+    """The command Windows runs at sign-in for Dictate, or None."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return winreg.QueryValueEx(k, VALUE)[0]
+    except OSError:
+        return None
+
+
+def setup(marker: Path) -> str | None:
+    """Once per user, start with Windows: the first time this app runs, even when settings
+    came from an older Dictate. Later runs keep the user's choice from Settings, but follow
+    the folder if it was moved. marker records that the first-time setup happened.
+    Returns what was done, for the log."""
+    if not marker.exists():
+        set_enabled(True)
+        marker.write_text("start with Windows turned on at first run\n", encoding="utf-8")
+        return "start with Windows: on"
+    now = current()
+    if now is not None and now != command(True):
+        set_enabled(True)  # still on, but pointing at a moved or older copy
+        return f"start with Windows: repointed (was {now})"
+    return None
+
+
 def enabled() -> bool:
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:

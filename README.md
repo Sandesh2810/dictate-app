@@ -32,7 +32,9 @@ Keys are stored encrypted in Windows Credential Manager and never shown again af
 ## Using it
 
 * **Hold `Ctrl + Alt`**, talk, release: the text is typed where your cursor is. A bar at the
-  bottom of the screen appears only while you dictate, with pause, finish and cancel buttons.
+  bottom right of the screen, just above the clock, appears only while you dictate, with pause,
+  finish and cancel buttons. After 10 seconds it shrinks to a small dot (click it for the full
+  bar again).
 * Dictate lives in the tray (the hidden icons by the clock): **click** it for History,
   **right-click** for Settings and Quit.
 * **Tap** the key to talk hands-free; tap again to finish.

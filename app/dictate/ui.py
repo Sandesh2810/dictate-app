@@ -30,17 +30,23 @@ TIMER_ANIM = 1
 # Logical size of the bar window (room around the pill for its shadow) and of the pill.
 BAR_W, BAR_H = 600, 96
 PILL_H = 64
+PILL_RIGHT = 14       # room right of the pill, inside the window, for its shadow
 ABOVE_TASKBAR = 6
+FROM_RIGHT = 8        # gap between the window and the right edge of the screen
+DOT = 52              # logical size of the window when the bar has shrunk to a dot
+SHRINK_AFTER = 10.0   # seconds of listening before the bar shrinks to a dot
 
 ID_HISTORY, ID_SETTINGS, ID_QUIT = 1, 2, 3
 
 
-def bar_rect(work: tuple[int, int, int, int], scale: float) -> tuple[int, int, int, int]:
-    """Where the bar goes, in physical pixels: bottom centre of the screen's work area (above
-    the taskbar). work = (left, top, right, bottom)."""
-    left, _top, right, bottom = work
-    wd, ht = round(BAR_W * scale), round(BAR_H * scale)
-    return left + (right - left - wd) // 2, bottom - ht - round(ABOVE_TASKBAR * scale), wd, ht
+def bar_rect(work: tuple[int, int, int, int], scale: float, mini: bool = False) -> tuple[int, int, int, int]:
+    """Where the bar goes, in physical pixels: the bottom right corner of the screen's work
+    area, just above the taskbar's clock. mini: the small dot it shrinks to.
+    work = (left, top, right, bottom)."""
+    _left, _top, right, bottom = work
+    w, h = (DOT, DOT) if mini else (BAR_W, BAR_H)
+    wd, ht = round(w * scale), round(h * scale)
+    return right - wd - round(FROM_RIGHT * scale), bottom - ht - round(ABOVE_TASKBAR * scale), wd, ht
 
 
 class Bar:
@@ -65,6 +71,10 @@ class Bar:
         self.scale = 1.0
         self.size = (BAR_W, BAR_H)
         self.pos = (0, 0)
+        self.work = (0, 0, BAR_W, BAR_H)
+        self.mini = False      # shrunk to a dot after SHRINK_AFTER seconds of listening
+        self.quiet = False     # shrunk during this dictation: no "Polishing" / "Typed" after it
+        self.shown_at = 0.0
         self._proc = W.WNDPROC(self._wndproc)
         wc = W.WNDCLASSEXW()
         wc.cbSize = sizeof(W.WNDCLASSEXW)
@@ -82,6 +92,12 @@ class Bar:
     def set_state(self, state: str, message: str = "", fresh: bool = False) -> None:
         if fresh:
             self.level, self.last_elapsed = 0.0, 0.0
+            self.mini, self.quiet, self.shown_at = False, False, time.monotonic()
+        if state in ("working", "done") and (self.mini or self.quiet):
+            self.quiet = True
+            state = "hidden"   # it shrank while you talked: let go and it is gone
+        elif state == "error":
+            self.mini = False  # a problem always gets the full bar
         self.state, self.message = state, message
         if state == "hidden":
             W.KillTimer(self.hwnd, TIMER_ANIM)
@@ -93,6 +109,7 @@ class Bar:
             W.ShowWindow(self.hwnd, W.SW_SHOWNOACTIVATE)
             W.SetWindowPos(self.hwnd, W.HWND_TOPMOST, 0, 0, 0, 0, W.SWP_NOMOVE | W.SWP_NOSIZE | W.SWP_NOACTIVATE)
             W.SetTimer(self.hwnd, TIMER_ANIM, 33, None)
+        self._resize()
         self._render()
 
     def _place(self) -> None:
@@ -106,13 +123,26 @@ class Bar:
         W.GetDpiForMonitor(mon, 0, byref(dx), byref(dy))
         self.scale = dx.value / 96
         r = mi.rcWork
-        x, y, wd, ht = bar_rect((r.left, r.top, r.right, r.bottom), self.scale)
+        self.work = (r.left, r.top, r.right, r.bottom)
+        self._resize()
+
+    def _resize(self) -> None:
+        x, y, wd, ht = bar_rect(self.work, self.scale, self.mini)
         self.pos, self.size = (x, y), (wd, ht)
+
+    def _set_mini(self, on: bool) -> None:
+        self.mini, self.hover = on, None
+        if not on:
+            self.shown_at = time.monotonic()  # another SHRINK_AFTER seconds before it shrinks again
+        self._resize()
 
     # ---------------------------------------------------------------- drawing
     def _render(self) -> None:
         if self.state == "hidden":
             return
+        if (self.state in ("listening", "paused") and not self.mini and self.hover is None
+                and time.monotonic() - self.shown_at >= SHRINK_AFTER):
+            self._set_mini(True)
         wd, ht = self.size
         level, elapsed = self.status()
         if self.state in ("listening", "paused"):
@@ -147,8 +177,11 @@ class Bar:
         return 480 if self.state in ("listening", "paused") else 400
 
     def _draw(self, c: gdip.Canvas, elapsed: float) -> None:
+        if self.mini:
+            self._draw_dot(c)
+            return
         pw = self._pill_width()
-        px, py = (BAR_W - pw) / 2, (BAR_H - PILL_H) / 2
+        px, py = BAR_W - PILL_RIGHT - pw, (BAR_H - PILL_H) / 2
         # soft shadow
         for i in range(8, 0, -1):
             b = c.solid(argb("#000000", 0.035))
@@ -193,6 +226,32 @@ class Bar:
             for name in ("pause", "finish", "cancel"):
                 self._draw_button(c, name, bx + 16, py + PILL_H / 2)
                 bx += 38
+
+    def _draw_dot(self, c) -> None:
+        """The shrunk bar: a dark disc with a pulsing dot, red while listening, amber when
+        paused, and a ring that follows your voice. Click it for the full bar."""
+        cx = cy = DOT / 2
+        _text, _fill, ring = self.COLORS["paused" if self.state == "paused" else "listening"]
+        for i in range(6, 0, -1):  # soft shadow
+            b = c.solid(argb("#000000", 0.05))
+            c.ellipse(cx - 16 - i, cy - 16 - i + 3, 2 * (16 + i), 2 * (16 + i), b)
+            gdip.GdipDeleteBrush(b)
+        disc = c.gradient(cx - 16, cy - 16, cx + 16, cy + 16, [(0, argb("#1a1542")), (1, argb("#0c0f1f"))])
+        border = c.pen(argb("#ffffff", 0.14) if self.hover is None else argb("#ffffff", 0.4), 1)
+        c.ellipse(cx - 16, cy - 16, 32, 32, disc)
+        c.arc(cx - 16, cy - 16, 32, 32, 0, 360, border)
+        gdip.GdipDeleteBrush(disc)
+        gdip.GdipDeletePen(border)
+        if self.state == "listening":
+            r = 8 + 6 * self.level  # voice ring
+            p = c.pen(argb(ring, 0.25 + 0.5 * self.level), 2)
+            c.arc(cx - r, cy - r, 2 * r, 2 * r, 0, 360, p)
+            gdip.GdipDeletePen(p)
+        pulse = 0.45 + 0.55 * (0.5 + 0.5 * math.cos(time.monotonic() * 5.2)) if self.state == "listening" else 1
+        dot = c.solid(argb(ring, pulse))
+        c.ellipse(cx - 5, cy - 5, 10, 10, dot)
+        gdip.GdipDeleteBrush(dot)
+        self._buttons = {"expand": (cx, cy, 16)}
 
     def _draw_mic(self, c, x, y) -> None:
         grad = c.gradient(x, y, x, y + 44, [(0, argb("#ff7ac8")), (0.5, argb("#c38bff")), (1, argb("#6f8dff"))])
@@ -293,7 +352,10 @@ class Bar:
                 return 1
             if msg == W.WM_LBUTTONUP:
                 h = self._hit(lparam)
-                if h:
+                if h == "expand":
+                    self._set_mini(False)
+                    self._render()
+                elif h:
                     self.on_action(h)
                 return 0
         except Exception:

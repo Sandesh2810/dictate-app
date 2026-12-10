@@ -46,6 +46,24 @@ def other_copies() -> list[str]:
     return found
 
 
+def system_setup(app) -> None:
+    """When run as the unzipped Dictate.exe: start with Windows the first time (turn it off in
+    Settings), and keep the Start menu shortcut pointing here. DICTATE_NO_SYSTEM_SETUP=1
+    (tests) leaves Windows alone."""
+    log = logging.getLogger("dictate")
+    if autostart.launcher() is None or os.environ.get("DICTATE_NO_SYSTEM_SETUP") == "1":
+        return
+    try:
+        if app.first_run:
+            cfg.save(app.settings_path, app.settings)
+        change = autostart.setup(app.data_dir / "autostart-setup")
+        if change:
+            log.info(change)
+        autostart.ensure_shortcut(ASSETS / "dictate.ico")
+    except OSError as e:
+        log.warning("first-run setup: %s", e)
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     minimized = "--minimized" in argv
@@ -61,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
             code = 3 if "--quit" in argv else 2 if "--settings" in argv else 1
             W.PostMessageW(hwnd, WM_ACTIVATE_OTHER, code, 0)
         return 0
+    if "--quit" in argv:
+        return 0  # nothing to quit: never start Dictate just to stop it
 
     data_dir = cfg.data_dir()
     setup_logging(data_dir)
@@ -96,16 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         log.error("dictation key unavailable: %s", e)
     app.apply_keys(app.settings)
 
-    # First run of the unzipped app: start with Windows (turn it off in Settings) and add a
-    # Start menu shortcut. DICTATE_NO_SYSTEM_SETUP=1 (tests) leaves Windows alone.
-    if autostart.launcher() is not None and os.environ.get("DICTATE_NO_SYSTEM_SETUP") != "1":
-        try:
-            if app.first_run:
-                autostart.set_enabled(True)
-                cfg.save(app.settings_path, app.settings)
-            autostart.ensure_shortcut(ASSETS / "dictate.ico")
-        except OSError as e:
-            log.warning("first-run setup: %s", e)
+    system_setup(app)
 
     app.events.put(("call", app.start_engine, None))  # the first dictation should not wait for it
     warning = app.settings_warning

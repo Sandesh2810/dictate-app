@@ -254,14 +254,20 @@ class MiscTest(unittest.TestCase):
         self.assertEqual(engine.frame(b"A", b"\1\2\3"), b"A\3\0\0\0\1\2\3")
         self.assertEqual(engine.frame(b"A", bytes(70_000))[1:5], (70_000).to_bytes(4, "little"))
 
-    def test_bar_sits_bottom_centre_above_the_taskbar(self):
+    def test_bar_sits_bottom_right_above_the_clock(self):
         x, y, w, h = bar_rect((0, 0, 1920, 1032), 1.0)  # 1080 screen, 48 px taskbar
         self.assertEqual((w, h), (600, 96))
-        self.assertEqual(x, (1920 - 600) // 2)
+        self.assertEqual(x + w, 1920 - 8)
         self.assertEqual(y + h, 1032 - 6)
         x, y, w, h = bar_rect((1920, 0, 1920 + 2880, 1548), 1.5)  # second screen at 150 %
         self.assertEqual(w, 900)
-        self.assertTrue(1920 <= x and x + w <= 1920 + 2880 and y + h <= 1548)
+        self.assertEqual(x + w, 1920 + 2880 - 12)
+        self.assertTrue(1920 <= x and y + h <= 1548)
+
+    def test_dot_sits_in_the_same_corner(self):
+        x, y, w, h = bar_rect((0, 0, 1920, 1032), 1.0, mini=True)
+        self.assertEqual((w, h), (52, 52))
+        self.assertEqual((x + w, y + h), (1920 - 8, 1032 - 6))
 
     def test_clock_leaves_out_paused_time(self):
         c = Clock()

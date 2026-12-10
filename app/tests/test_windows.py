@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 
 from dictate import engine, keystore, web
+from dictate import win32 as W
 from dictate.audio import RATE, Recorder, loudness, waveInGetNumDevs
 
 
@@ -134,3 +135,100 @@ class AudioTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutostartSetupTest(unittest.TestCase):
+    """autostart.setup with the registry replaced by a dict."""
+
+    def setUp(self):
+        from dictate import autostart
+        self.a = autostart
+        self.reg = {}
+        self.saved = autostart.set_enabled, autostart.current, autostart.command
+        autostart.set_enabled = lambda on: self.reg.update(v="NEW") if on else self.reg.pop("v", None)
+        autostart.current = lambda: self.reg.get("v")
+        autostart.command = lambda minimized: "NEW"
+        self.dir = tempfile.TemporaryDirectory()
+        self.marker = Path(self.dir.name) / "autostart-setup"
+
+    def tearDown(self):
+        self.a.set_enabled, self.a.current, self.a.command = self.saved
+        self.dir.cleanup()
+
+    def test_first_run_turns_it_on_even_with_old_settings(self):
+        self.assertTrue(self.a.setup(self.marker))
+        self.assertEqual(self.reg["v"], "NEW")
+        self.assertTrue(self.marker.exists())
+
+    def test_turned_off_stays_off(self):
+        self.a.setup(self.marker)
+        self.a.set_enabled(False)
+        self.assertIsNone(self.a.setup(self.marker))
+        self.assertNotIn("v", self.reg)
+
+    def test_follows_a_moved_folder_or_older_copy(self):
+        self.a.setup(self.marker)
+        self.reg["v"] = '"C:\\old\\dictate.exe" --minimized'
+        self.assertIn("repointed", self.a.setup(self.marker))
+        self.assertEqual(self.reg["v"], "NEW")
+
+
+class SystemSetupTest(unittest.TestCase):
+    def test_runs_setup_as_dictate_exe_and_leaves_main_alone(self):
+        from dictate import autostart, main
+        calls = []
+        saved = autostart.launcher, autostart.setup, autostart.ensure_shortcut, os.environ.get("DICTATE_NO_SYSTEM_SETUP")
+        autostart.launcher = lambda: Path("C:/x/Dictate.exe")
+        autostart.setup = lambda marker: calls.append(("setup", marker.name)) or "start with Windows: on"
+        autostart.ensure_shortcut = lambda icon: calls.append(("shortcut", icon.name))
+        os.environ.pop("DICTATE_NO_SYSTEM_SETUP", None)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                app = type("FakeApp", (), {"first_run": False, "data_dir": Path(d)})()
+                self.assertIsNone(main.system_setup(app))
+        finally:
+            autostart.launcher, autostart.setup, autostart.ensure_shortcut = saved[:3]
+            if saved[3] is not None:
+                os.environ["DICTATE_NO_SYSTEM_SETUP"] = saved[3]
+        self.assertEqual(calls, [("setup", "autostart-setup"), ("shortcut", "dictate.ico")])
+
+
+class BarShrinkTest(unittest.TestCase):
+    """The real bar window, kept off screen."""
+
+    def test_shrinks_after_ten_seconds_and_hides_on_release(self):
+        from dictate import ui
+        bar = ui.Bar(W.GetModuleHandleW(None), lambda a: None, lambda: (0.5, 12.0))
+
+        def offscreen():
+            bar.scale, bar.work = 1.0, (-20000, -20000, -18000, -18000)
+            bar._resize()
+        bar._place = offscreen
+        try:
+            bar.set_state("listening", fresh=True)
+            self.assertFalse(bar.mini)
+            self.assertEqual(bar.size, (600, 96))
+            bar.shown_at -= ui.SHRINK_AFTER + 0.1
+            bar._render()
+            self.assertTrue(bar.mini)
+            self.assertEqual(bar.size, (52, 52))
+            bar.set_state("working", "Fixing grammar…")
+            self.assertEqual(bar.state, "hidden")
+            bar.set_state("done", "Typed")
+            self.assertEqual(bar.state, "hidden")
+            bar.set_state("error", "Couldn't type it")
+            self.assertEqual((bar.state, bar.mini, bar.size), ("error", False, (600, 96)))
+            # a short dictation keeps the full bar and its result
+            bar.set_state("listening", fresh=True)
+            bar.set_state("working")
+            self.assertEqual((bar.state, bar.mini), ("working", False))
+            # clicking the dot brings the full bar back for another ten seconds
+            bar.set_state("listening", fresh=True)
+            bar.shown_at -= ui.SHRINK_AFTER + 0.1
+            bar._render()
+            bar._set_mini(False)
+            bar._render()
+            self.assertFalse(bar.mini)
+        finally:
+            bar.set_state("hidden")
+            W.DestroyWindow(bar.hwnd)
