@@ -154,6 +154,7 @@ jobs:
 
       # Microsoft Store package (an alternative route, see docs/microsoft-store.md).
       - name: Build Store package
+        continue-on-error: true   # optional: never blocks the installer or the release
         shell: pwsh
         env:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
@@ -170,7 +171,7 @@ jobs:
         with:
           name: Dictate-store-package
           path: Dictate_*_x64.msix
-          if-no-files-found: error
+          if-no-files-found: warn
 
       # Pushing a tag such as v0.1.0 publishes the installer as a GitHub release.
       - name: Publish release
