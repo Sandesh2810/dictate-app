@@ -515,3 +515,19 @@ class SonnetSettingsTests(StubCase):
         body = json.loads(self.last()["body"])
         self.assertNotIn("thinking", body)
         self.assertEqual(body["output_config"], {"effort": "low"})
+
+
+class EnglishVariantTests(StubCase):
+    def test_british_spelling_rule_in_system_prompt(self):
+        AnthropicCleanup(model="claude-sonnet-5-5", style="grammar", english="en-GB").clean("hello there")
+        body = json.loads(self.last()["body"])
+        system = json.dumps(body["system"])
+        self.assertIn("Oxford and Cambridge", system)
+        self.assertIn("never replace a word with a regional synonym", system)
+
+    def test_default_has_no_spelling_rule_and_bad_variant_is_refused(self):
+        from dictation_eval.providers import ProviderError
+        AnthropicCleanup(model="claude-sonnet-5-5", style="grammar").clean("hello there")
+        self.assertNotIn("Spelling:", json.dumps(json.loads(self.last()["body"])["system"]))
+        with self.assertRaises(ProviderError):
+            AnthropicCleanup(english="en-XX")

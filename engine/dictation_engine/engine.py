@@ -41,6 +41,7 @@ class EngineConfig:
     fallbacks: tuple[str, ...] = ("deepgram", "groq")
     cleanup: str = "anthropic"                       # anthropic | groq | rules | none
     style: str = "grammar"                           # grammar | light
+    english: str | None = None                       # spelling: en-US, en-GB, en-IN, en-AU, en-CA
     llm_model: str | None = None
     cleanup_budget_s: float = 1.5
     llm_retries: int = 1                             # retry a rejected/transient LLM answer
@@ -78,10 +79,12 @@ class DictationEngine:
         c = self.cfg
         llm_timeout = c.cleanup_budget_s + 2.0
         if c.cleanup == "anthropic":
-            self.cleaner = AnthropicCleanup(c.llm_model, style=c.style, timeout=llm_timeout)
+            self.cleaner = AnthropicCleanup(c.llm_model, style=c.style, english=c.english,
+                                            timeout=llm_timeout)
             self._cleaner_base = _base("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
         elif c.cleanup == "groq":
-            self.cleaner = GroqCleanup(c.llm_model, style=c.style, timeout=llm_timeout)
+            self.cleaner = GroqCleanup(c.llm_model, style=c.style, english=c.english,
+                                       timeout=llm_timeout)
             self._cleaner_base = _base("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
         elif c.cleanup not in ("rules", "none"):
             raise ProviderError(f"unknown cleanup '{c.cleanup}'")

@@ -368,3 +368,55 @@ class MiscTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EnglishSettingTest(unittest.TestCase):
+    def test_engine_args(self):
+        self.assertEqual(cfg.Settings(english="en-GB").engine_args(),
+                         ["--style", "grammar", "--model", "claude-sonnet-5-5", "--english", "en-GB"])
+        self.assertNotIn("--english", cfg.Settings().engine_args())
+        self.assertEqual(cfg.Settings(style="rules", english="en-GB").engine_args(), ["--cleanup", "rules"])
+        with self.assertRaises(ValueError):
+            cfg.Settings(english="klingon").validate()
+
+    def test_saved_and_loaded(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "settings.json"
+            cfg.save(p, cfg.Settings(english="en-IN"))
+            self.assertEqual(cfg.load(p)[0].english, "en-IN")
+
+
+class SnippetsTest(unittest.TestCase):
+    from dictate import snippets as sn
+    S = sn.parse("# comment\nmy email address => alex@example.com\n"
+                 "my sign off => Best regards,\\nAlex\nmy email => short@example.com\nbroken line\n")
+
+    def test_whole_dictation_is_replaced_exactly(self):
+        e = self.sn.expand
+        self.assertEqual(e("My email address.", self.S), "alex@example.com")
+        self.assertEqual(e("My sign-off.", self.S), "Best regards,\nAlex")
+
+    def test_inside_a_sentence(self):
+        self.assertEqual(self.sn.expand("Please write to my email address today.", self.S),
+                         "Please write to alex@example.com today.")
+        # the longer phrase wins over the shorter one inside it
+        self.assertEqual(self.sn.expand("Use my email, please.", self.S), "Use short@example.com, please.")
+
+    def test_no_partial_word_match_and_no_snippets(self):
+        self.assertEqual(self.sn.expand("Remy email addresses are fine.", self.S),
+                         "Remy email addresses are fine.")
+        self.assertEqual(self.sn.expand("Hello.", []), "Hello.")
+
+    def test_replacement_text_is_literal(self):
+        s = self.sn.parse(r"my path => C:\Users\x\1 and $1")
+        self.assertEqual(self.sn.expand("My path.", s), r"C:\Users\x\1 and $1")
+
+    def test_problems_are_reported(self):
+        self.assertEqual(len(self.sn.problems("ok => fine\nbroken line\n => nothing\n# skip")), 2)
+
+    def test_file_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.sn.ensure(Path(d))
+            self.assertEqual(self.sn.parse(self.sn.read(Path(d))), [])
+            self.sn.write(Path(d), "a b => c")
+            self.assertEqual(self.sn.parse(self.sn.read(Path(d))), [("a b", "c")])

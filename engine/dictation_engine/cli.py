@@ -48,7 +48,7 @@ def _config(args, sample_rate: int, terms: list[str]) -> EngineConfig:
         sample_rate=sample_rate, terms=terms, app=args.app, stream=not args.no_stream,
         language=args.language, dictation_commands=args.dictation_commands,
         fallbacks=tuple(f for f in args.fallbacks.split(",") if f),
-        cleanup=args.cleanup, style=args.style, llm_model=args.model,
+        cleanup=args.cleanup, style=args.style, english=args.english, llm_model=args.model,
         cleanup_budget_s=args.budget, finalize_timeout_s=args.finalize_timeout,
         retries=args.retries, llm_retries=args.llm_retries, save_failed_dir=args.save_failed,
     )
@@ -58,6 +58,8 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--cleanup", default="anthropic", choices=["anthropic", "groq", "rules", "none"])
     p.add_argument("--style", default="grammar", choices=["grammar", "light"],
                    help="grammar: also fix clear grammar mistakes; light: punctuation and fillers only")
+    p.add_argument("--english", choices=["en-US", "en-GB", "en-IN", "en-AU", "en-CA"],
+                   help="spelling convention for the cleanup (default: as recognised)")
     p.add_argument("--model", help="LLM model id (default: ANTHROPIC_MODEL or claude-haiku-5-5)")
     p.add_argument("--budget", type=float, default=1.5,
                    help="max seconds to wait for the LLM pass before using rule cleanup instead")

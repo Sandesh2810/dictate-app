@@ -149,10 +149,22 @@
           API key; the lower figure applies when dictations come within 5 minutes of each other.</span>
       </fieldset>
 
+      <label class="field">English spelling
+        <select id="english"></select>
+        <span class="help">Spelling only: words are respelled (color to colour), never swapped
+          for other words.</span>
+      </label>
+
       <label class="field">Your word list
         <textarea id="words" spellcheck="false"></textarea>
         <span class="help">One name, product or spelling per line, written the way you want it to appear.
           Lines starting with # are ignored. Saved to <span id="wordsfile"></span></span>
+      </label>
+
+      <label class="field">Voice snippets
+        <textarea id="snippets" spellcheck="false" placeholder="my email address =&gt; name@example.com"></textarea>
+        <span class="help">One per line: <kbd>phrase =&gt; text</kbd>. Say the phrase and Dictate types the
+          text; <kbd>\n</kbd> starts a new line. Saved to <span id="snippetsfile"></span></span>
       </label>
 
       <label class="field" style="display:flex; gap:8px; align-items:baseline; font-weight:600">
@@ -332,6 +344,12 @@
     if (!d.installed) $("autostarthelp").textContent =
       "This is a development build: turn this on in the installed app instead.";
     renderKeys(d.api_keys || []);
+    $("english").replaceChildren(...(d.englishes || []).map((e) => {
+      const o = document.createElement("option"); o.value = e.id; o.textContent = e.label;
+      o.selected = e.id === (d.settings.english || ""); return o;
+    }));
+    $("snippets").value = d.snippets ?? "";
+    $("snippetsfile").textContent = d.snippets_file ?? "";
     $("words").value = d.words;
     $("wordsfile").textContent = d.words_file;
     $("hotkey").textContent = d.label;
@@ -383,8 +401,9 @@
     $("save").disabled = true; $("msg").className = ""; $("msg").textContent = "Saving…";
     try {
       const label = await invoke("save_settings", {
-        settings: { key: $("key").value, shortcut: $("shortcut").value, style, model, mic_ready: $("micready").checked },
+        settings: { key: $("key").value, shortcut: $("shortcut").value, style, model, english: $("english").value, mic_ready: $("micready").checked },
         words: $("words").value,
+        snippets: $("snippets").value,
         autostart: $("autostart").checked,
       });
       $("hotkey").textContent = label;

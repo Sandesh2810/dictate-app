@@ -14,7 +14,7 @@ from concurrent.futures import Future
 from dataclasses import asdict
 from pathlib import Path
 
-from . import autostart, engine, history, keys, keystore, paste
+from . import autostart, engine, history, keys, keystore, paste, snippets
 from . import settings as cfg
 from .audio import RATE, Recorder, WarmMic
 
@@ -49,6 +49,7 @@ class App:
         self.history_path = data_dir / "history.jsonl"
         self.first_run = not self.settings_path.exists()
         self.settings, self.settings_warning = cfg.load(self.settings_path)
+        self.snippets = snippets.parse(snippets.read(data_dir))
         self.events: queue.Queue = queue.Queue()
         self.pastes: queue.Queue = queue.Queue()
         self.press = keys.PressLogic(0.25)
@@ -164,7 +165,7 @@ class App:
             self.in_flight = False
             self.emit("result", v)
             self.emit("history-changed")
-            text = v.get("text") or ""
+            text = snippets.expand(v.get("text") or "", self.snippets)
             if text:
                 self.pastes.put(text)
             elif v.get("error"):
@@ -313,7 +314,8 @@ class App:
         return {
             "get_status": lambda: self.last_status,
             "get_settings": lambda: self.get_settings(),
-            "save_settings": lambda settings, words, autostart: w(lambda: self.save_settings(settings, words, autostart)),
+            "save_settings": lambda settings, words, autostart, snippets=None: w(
+                lambda: self.save_settings(settings, words, autostart, snippets)),
             "get_history": lambda limit=500: history.read(self.history_path, int(limit)),
             "clear_history": lambda: w(self.clear_history),
             "undo_clear_history": lambda: w(self.undo_clear_history),
@@ -333,6 +335,9 @@ class App:
             "keys": [{"id": i, "label": label} for i, label in keys.CHOICES],
             "styles": [{"id": i, "label": label} for i, label in cfg.STYLES],
             "models": [{"id": i, "label": label} for i, label, _ in cfg.MODELS],
+            "englishes": [{"id": i, "label": label} for i, label in cfg.ENGLISH],
+            "snippets": snippets.read(self.data_dir),
+            "snippets_file": str(snippets.path(self.data_dir)),
             "settings_file": str(self.settings_path),
             "words_file": str(cfg.words_path(self.data_dir)),
             "key_available": self.hook_installed,
@@ -379,13 +384,17 @@ class App:
             warm, self.warm = self.warm, None
             warm.close()
 
-    def save_settings(self, settings: dict, words: str, autostart_on: bool) -> str:
+    def save_settings(self, settings: dict, words: str, autostart_on: bool,
+                      snippet_text: str | None = None) -> str:
         new = cfg.Settings(key=str(settings.get("key", "")).strip(),
                            shortcut=str(settings.get("shortcut", "")).strip().lower(),
                            style=str(settings.get("style", "")),
                            model=str(settings.get("model") or "best"),
+                           english=str(settings.get("english") or ""),
                            mic_ready=settings.get("mic_ready") is True)
         new.validate()
+        if snippet_text is not None and snippets.problems(snippet_text):
+            raise ValueError("Voice snippets, " + "; ".join(snippets.problems(snippet_text)))
         if self.recorder:
             raise ValueError("finish the current dictation first")
         if not self.hook_installed and keys.parse_key(new.key) is not None and new.key != self.settings.key:
@@ -399,11 +408,15 @@ class App:
         if words_changed:
             cfg.write_words(self.data_dir, words)
         cfg.save(self.settings_path, new)
+        if snippet_text is not None:
+            snippets.write(self.data_dir, snippet_text)
+            self.snippets = snippets.parse(snippet_text)
         self.press.reset()
         self.settings = new
         self.apply_keys(new)
         self.apply_mic(new)
-        if words_changed or new.style != old.style or new.model != old.model:
+        if (words_changed or new.style != old.style or new.model != old.model
+                or new.english != old.english):
             # the engine reads the style, model and word list when it starts: restart it now
             self.engine.args = self.engine_args(new)
             self.engine.shutdown()

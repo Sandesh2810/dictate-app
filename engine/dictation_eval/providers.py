@@ -277,9 +277,18 @@ SYSTEM_PROMPT = (
 
 GRAMMAR_PROMPT = SYSTEM_PROMPT.replace(
     "- Never add, drop or reword content words.",
-    "- Fix clear grammar mistakes (subject-verb agreement, tense, missing articles, "
-    "pronoun case, run-on sentences, word order that is ungrammatical) with the smallest "
-    "change that fixes them. Keep the speaker's words, tone and meaning.\n"
+    "- Fix clear grammar mistakes (subject-verb agreement, tense and tense consistency, "
+    "missing or wrong articles, plurals, pronoun case, comparatives such as \"more better\", "
+    "double negatives, wrong prepositions, verb forms such as \"didn't went\", run-on sentences, "
+    "word order that is ungrammatical) with the smallest change that fixes them. Keep the "
+    "speaker's words, tone and meaning.\n"
+    "- Drop a word that only repeats the meaning of the one before it: \"revert back\", "
+    "\"return back\", \"discuss about\", \"repeat again\".\n"
+    "- Leave a sentence that is already grammatical exactly as it is: do not restyle it, "
+    "formalise it, or move its words (keep \"Who did you call?\" and \"Whom should I send it "
+    "to?\" as they are).\n"
+    "- Keep informal speech informal: do not add a missing subject or verb to a casual "
+    "fragment (\"heading out, back in ten\"), and keep slang and words such as gonna or wanna.\n"
     "- Fix a word the speech recognizer clearly misheard when the sentence makes the intended "
     "word certain: sound-alikes (their/they're, except/accept, sails/sales, should of/should "
     "have) and a preferred spelling heard slightly wrong. If you are not sure, keep the word.\n"
@@ -308,7 +317,34 @@ _EXAMPLES_GRAMMAR = [
      "They're going to send the quote later, and she and I will review it."),
     ("the invoices was paid but the client have not confirmed",
      "The invoices were paid, but the client has not confirmed."),
+    ("please revert back once you discuss about it with the team",
+     "Please revert once you discuss it with the team."),
+    ("heading out now back in twenty", "Heading out now, back in twenty."),
+    ("which folder should I save the screenshots in",
+     "Which folder should I save the screenshots in?"),
 ]
+
+# Spelling conventions the user can choose (Settings > English). None keeps what the speech
+# recognizer wrote. The words are respelled, never swapped for other words.
+ENGLISH = {
+    "en-US": "American English spelling (color, organize, center, traveled, program)",
+    "en-GB": "British English spelling as in the Oxford and Cambridge dictionaries (colour, "
+             "organise, centre, travelled, programme, catalogue)",
+    "en-IN": "Indian English: British spelling (colour, organise, centre, travelled); keep "
+             "Indian English words and number words such as lakh and crore",
+    "en-AU": "Australian English spelling (colour, organise, centre, travelled, program)",
+    "en-CA": "Canadian English spelling (colour, centre, travelled, but organize, realize)",
+}
+
+
+def english_rule(english: str | None) -> str:
+    if not english:
+        return ""
+    if english not in ENGLISH:
+        raise ProviderError(f"unknown English variant '{english}' (choose: {', '.join(ENGLISH)})")
+    return (f"\n- Spelling: use {ENGLISH[english]}. Respell words to match; never replace a "
+            "word with a regional synonym (keep elevator, apartment, cookie, truck, vacation as "
+            "the speaker said them).")
 EXAMPLES = {"light": _EXAMPLES_COMMON, "grammar": _EXAMPLES_COMMON + _EXAMPLES_GRAMMAR}
 
 
@@ -410,12 +446,13 @@ class RuleCleanup:
 class _LLMCleanup:
     name = "llm"
 
-    def __init__(self, guard: bool = True, timeout: float = 60.0, style: str = "light"):
+    def __init__(self, guard: bool = True, timeout: float = 60.0, style: str = "light",
+                 english: str | None = None):
         self.guard = guard
         self.timeout = timeout
         if style not in STYLES:
             raise ProviderError(f"unknown style '{style}' (choose: {', '.join(STYLES)})")
-        self.system = STYLES[style]
+        self.system = STYLES[style] + english_rule(english)
         self.examples = EXAMPLES[style]
         self._post = http_post  # swappable transport (the engine uses a keep-alive client)
 

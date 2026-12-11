@@ -26,6 +26,17 @@ MODELS = [
 ]
 
 
+# Spelling convention for the cleanup ("" keeps what the speech recognizer wrote, mostly US).
+ENGLISH = [
+    ("", "As recognised (mostly American spelling)"),
+    ("en-GB", "British: Oxford and Cambridge spelling (colour, organise, centre)"),
+    ("en-IN", "Indian: British spelling, lakh and crore kept"),
+    ("en-US", "American (color, organize, center)"),
+    ("en-AU", "Australian (colour, organise, program)"),
+    ("en-CA", "Canadian (colour, centre, organize)"),
+]
+
+
 def data_dir() -> Path:
     override = os.environ.get("DICTATE_DATA_DIR")
     if override:
@@ -41,6 +52,7 @@ class Settings:
     style: str = "grammar"               # from STYLES
     mic_ready: bool = False              # keep the microphone open for an instant start
     model: str = "best"                  # from MODELS
+    english: str = ""                    # from ENGLISH
 
     def validate(self) -> None:
         combo = keys.parse_key(self.key)
@@ -49,6 +61,8 @@ class Settings:
             raise ValueError(f"unknown cleanup style '{self.style}'")
         if self.model not in {m[0] for m in MODELS}:
             raise ValueError(f"unknown model '{self.model}'")
+        if self.english not in dict(ENGLISH):
+            raise ValueError(f"unknown English variant '{self.english}'")
         if combo is None and shortcut is None:
             raise ValueError("choose a dictation key or a shortcut, or you will have no way to dictate")
 
@@ -56,7 +70,8 @@ class Settings:
         if self.style == "rules":
             return ["--cleanup", "rules"]
         model = {m[0]: m[2] for m in MODELS}[self.model]
-        return ["--style", self.style, "--model", model]
+        args = ["--style", self.style, "--model", model]
+        return args + (["--english", self.english] if self.english else [])
 
     def label(self) -> str:
         parts = []

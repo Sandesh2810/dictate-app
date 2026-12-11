@@ -8,7 +8,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import autostart, engine, hook, keystore, web
+from . import autostart, engine, hook, keystore, snippets, web
 from . import settings as cfg
 from . import win32 as W
 from .app import App
@@ -92,6 +92,10 @@ def main(argv: list[str] | None = None) -> int:
         cfg.ensure_words(data_dir, engine.engine_dir(), local / "Dictate" / "engine")
     except OSError as e:
         log.warning("word list: %s", e)
+    try:
+        snippets.ensure(data_dir)
+    except OSError as e:
+        log.warning("snippets: %s", e)
 
     done = threading.Event()
 

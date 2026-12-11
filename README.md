@@ -9,7 +9,14 @@ the way you meant it. Windows 10 and 11.
 * **Fillers and self-corrections are handled**: "um", "uh"; "Tuesday, sorry, I mean Wednesday"
   keeps only Wednesday.
 * **Grammar, punctuation and misheard words are fixed**: "she don't have access" becomes "She
-  doesn't have access"; "their going to review it" becomes "They're going to review it".
+  doesn't have access"; "their going to review it" becomes "They're going to review it";
+  "I didn't went", "more better", "me and him are going", "discuss about" and "where is the
+  room" questions are all put right. Sentences that are already correct, and casual speech
+  ("gonna grab lunch, back in ten"), are left as they are.
+* **Your English**: British (Oxford and Cambridge spelling), Indian, American, Australian or
+  Canadian. Words are respelled (color to colour), never swapped for other words.
+* **Voice snippets**: say "my email address" and Dictate types the address, or a whole
+  sign-off, link or template you saved.
 
 ![Dictate](branding/dictate-listening-4k.png)
 
@@ -54,8 +61,8 @@ Keys are stored encrypted in Windows Credential Manager and never shown again af
 * **History** keeps every dictation, so nothing is lost if an app or the engine stops; copy any
   entry back out from there. You can clear it (with undo).
 * **Settings**: the dictation key, a shortcut, the cleanup style (grammar, light, or no AI), the
-  AI model (Best: Claude Sonnet 5.5, the default; or Cheapest: Claude Haiku 5.5), your word list
-  of names and jargon, and starting with Windows.
+  AI model (Best: Claude Sonnet 5.5, the default; or Cheapest: Claude Haiku 5.5), English
+  spelling, your word list of names and jargon, voice snippets, and starting with Windows.
 
 ## Privacy
 

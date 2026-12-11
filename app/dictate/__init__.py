@@ -1,3 +1,3 @@
 """Dictate: hold a key, talk, and the cleaned-up text is typed where your cursor is."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
