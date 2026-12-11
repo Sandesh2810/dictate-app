@@ -104,6 +104,20 @@ def send_ctrl_v() -> None:
         raise OSError(f"Windows refused the key presses (error {W.last_error()})")
 
 
+VK_MASK = 0xE8  # unassigned: no app reacts to it
+
+
+def mask_alt() -> bool:
+    """While Alt is held for the dictation key, tap an unassigned key. Windows then treats
+    the later Alt release as part of a key combination, not as "open the menu": otherwise,
+    when Alt comes up after Ctrl, the window's menu takes focus and the paste lands in the
+    menu instead of the text field. True if it was sent."""
+    if not W.key_down(W.VK_MENU):
+        return False
+    seq = (W.INPUT * 2)(_key(VK_MASK, False), _key(VK_MASK, True))
+    return W.SendInput(2, seq, sizeof(W.INPUT)) == 2
+
+
 def wait_for_modifiers(timeout: float = 1.5) -> None:
     """Alt, Shift or Win still held from the dictation key would turn Ctrl+V into another
     shortcut: wait (briefly) until they are up."""

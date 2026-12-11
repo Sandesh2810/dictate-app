@@ -207,6 +207,10 @@ class App:
     def on_key(self, ev: str) -> None:
         now = time.monotonic()
         if ev == keys.PRESSED:
+            try:
+                paste.mask_alt()  # or letting go of Alt last opens the app's menu
+            except OSError as e:
+                log.warning("could not mask the Alt key: %s", e)
             self.run_action(self.press.on_press(now))
         elif ev == keys.RELEASED:
             self.run_action(self.press.on_release(now))

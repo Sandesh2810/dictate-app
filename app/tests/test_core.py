@@ -420,3 +420,42 @@ class SnippetsTest(unittest.TestCase):
             self.assertEqual(self.sn.parse(self.sn.read(Path(d))), [])
             self.sn.write(Path(d), "a b => c")
             self.assertEqual(self.sn.parse(self.sn.read(Path(d))), [("a b", "c")])
+
+
+class AltMaskTest(unittest.TestCase):
+    """Releasing Alt after Ctrl must not open the target app's menu (the paste was lost)."""
+
+    def setUp(self):
+        from dictate import paste, win32 as W
+        self.paste, self.W = paste, W
+        self.sent = []
+        self._orig = (W.key_down, W.SendInput)
+        W.SendInput = lambda n, seq, size: self.sent.extend(
+            (seq[i].u.ki.wVk, bool(seq[i].u.ki.dwFlags & W.KEYEVENTF_KEYUP)) for i in range(n)) or n
+
+    def tearDown(self):
+        self.W.key_down, self.W.SendInput = self._orig
+
+    def test_taps_an_unassigned_key_while_alt_is_held(self):
+        self.W.key_down = lambda vk: vk == self.W.VK_MENU
+        self.assertTrue(self.paste.mask_alt())
+        self.assertEqual(self.sent, [(0xE8, False), (0xE8, True)])
+
+    def test_nothing_sent_without_alt(self):
+        self.W.key_down = lambda vk: False
+        self.assertFalse(self.paste.mask_alt())
+        self.assertEqual(self.sent, [])
+
+    def test_dictation_key_press_masks_alt_before_starting(self):
+        from dictate import app as appmod
+        calls = []
+        fake = type("F", (), {})()
+        fake.press = keys.PressLogic()
+        fake.run_action = lambda a: calls.append(("action", a))
+        orig = appmod.paste.mask_alt
+        appmod.paste.mask_alt = lambda: calls.append(("mask", None)) or True
+        try:
+            appmod.App.on_key(fake, keys.PRESSED)
+        finally:
+            appmod.paste.mask_alt = orig
+        self.assertEqual(calls, [("mask", None), ("action", keys.START)])
