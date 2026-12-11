@@ -9,7 +9,7 @@ import logging
 import queue
 import threading
 
-from . import keys
+from . import keys, paste
 from . import win32 as W
 
 log = logging.getLogger(__name__)
@@ -21,6 +21,8 @@ class KeyHook:
         self.lock = threading.Lock()
         self.key_filter = keys.KeyFilter(None)
         self.shortcut_filter = keys.ShortcutFilter(None)
+        self.alt_mask = keys.AltReleaseMask()
+        self.alt_masked = 0  # Alt releases masked so far, for the log
         self._proc = W.HOOKPROC(self._callback)  # keep a reference: Windows calls into it
         self._hook = None
         self._thread_id = 0
@@ -36,12 +38,22 @@ class KeyHook:
                 kb = ctypes.cast(lparam, ctypes.POINTER(W.KBDLLHOOKSTRUCT)).contents
                 down = wparam in (W.WM_KEYDOWN, W.WM_SYSKEYDOWN)
                 injected = bool(kb.flags & W.LLKHF_INJECTED)
+                mask = False
                 if self.lock.acquire(blocking=False):
                     try:
                         ev = self.key_filter.on_key(kb.vkCode, down, injected)
                         sev, swallow = self.shortcut_filter.on_key(kb.vkCode, down, injected)
+                        held = self.shortcut_filter.mods_down  # every modifier physically down
+                        if keys.PRESSED in (ev, sev):
+                            self.alt_mask.on_pressed(held)
+                        if not down:
+                            mask = self.alt_mask.on_alt_up(
+                                kb.vkCode, injected, any(k in keys.ALT for k in held))
                     finally:
                         self.lock.release()
+                    if mask and paste.release_alt_masked(kb.vkCode, kb.scanCode, kb.flags):
+                        swallow = True  # the release is sent again, right after the mask key
+                        self.alt_masked += 1
                     if ev:
                         self.events.put(("key", ev))
                     if sev:

@@ -422,40 +422,86 @@ class SnippetsTest(unittest.TestCase):
             self.assertEqual(self.sn.parse(self.sn.read(Path(d))), [("a b", "c")])
 
 
-class AltMaskTest(unittest.TestCase):
-    """Releasing Alt after Ctrl must not open the target app's menu (the paste was lost)."""
+class AltReleaseMaskTest(unittest.TestCase):
+    """Letting go of Alt must not send focus to the app's menu (the paste was lost). Alt
+    auto-repeats while held, so the mask goes right before the Alt release."""
+    A, C = 0xA4, 0xA2
 
-    def setUp(self):
+    def test_release_after_an_alt_dictation_is_masked_once(self):
+        m = keys.AltReleaseMask()
+        m.on_pressed({self.C, self.A})
+        self.assertTrue(m.on_alt_up(self.A, False, alts_still_held=False))
+        self.assertFalse(m.on_alt_up(self.A, False, alts_still_held=False))  # next ordinary Alt
+
+    def test_only_the_last_alt_up_and_never_injected(self):
+        m = keys.AltReleaseMask()
+        m.on_pressed({self.C, self.A, 0xA5})
+        self.assertFalse(m.on_alt_up(self.A, False, alts_still_held=True))
+        self.assertFalse(m.on_alt_up(0xA5, True, alts_still_held=False))  # our own re-sent release
+        self.assertTrue(m.on_alt_up(0xA5, False, alts_still_held=False))
+
+    def test_no_alt_in_the_dictation_key_means_no_mask(self):
+        m = keys.AltReleaseMask()
+        m.on_pressed({self.C, 0x5B})  # Ctrl + Win
+        self.assertFalse(m.on_alt_up(self.A, False, alts_still_held=False))
+
+    def test_mask_key_is_sent_right_before_the_alt_release(self):
         from dictate import paste, win32 as W
-        self.paste, self.W = paste, W
-        self.sent = []
-        self._orig = (W.key_down, W.SendInput)
-        W.SendInput = lambda n, seq, size: self.sent.extend(
-            (seq[i].u.ki.wVk, bool(seq[i].u.ki.dwFlags & W.KEYEVENTF_KEYUP)) for i in range(n)) or n
-
-    def tearDown(self):
-        self.W.key_down, self.W.SendInput = self._orig
-
-    def test_taps_an_unassigned_key_while_alt_is_held(self):
-        self.W.key_down = lambda vk: vk == self.W.VK_MENU
-        self.assertTrue(self.paste.mask_alt())
-        self.assertEqual(self.sent, [(0xE8, False), (0xE8, True)])
-
-    def test_nothing_sent_without_alt(self):
-        self.W.key_down = lambda vk: False
-        self.assertFalse(self.paste.mask_alt())
-        self.assertEqual(self.sent, [])
-
-    def test_dictation_key_press_masks_alt_before_starting(self):
-        from dictate import app as appmod
-        calls = []
-        fake = type("F", (), {})()
-        fake.press = keys.PressLogic()
-        fake.run_action = lambda a: calls.append(("action", a))
-        orig = appmod.paste.mask_alt
-        appmod.paste.mask_alt = lambda: calls.append(("mask", None)) or True
+        sent, orig = [], W.SendInput
+        W.SendInput = lambda n, seq, size: sent.extend(
+            (seq[i].u.ki.wVk, seq[i].u.ki.wScan, seq[i].u.ki.dwFlags) for i in range(n)) or n
         try:
-            appmod.App.on_key(fake, keys.PRESSED)
+            self.assertTrue(paste.release_alt_masked(0xA5, 0x38, 0x01))  # right Alt (extended)
         finally:
-            appmod.paste.mask_alt = orig
-        self.assertEqual(calls, [("mask", None), ("action", keys.START)])
+            W.SendInput = orig
+        self.assertEqual([v for v, _, _ in sent], [0xE8, 0xE8, 0xA5])
+        self.assertEqual(sent[2][1:], (0x38, W.KEYEVENTF_KEYUP | 0x01))
+        self.assertFalse(sent[0][2] & W.KEYEVENTF_KEYUP)
+        self.assertTrue(sent[1][2] & W.KEYEVENTF_KEYUP)
+
+
+
+class HookAltReleaseTest(unittest.TestCase):
+    """The real hook callback: hold Ctrl+Alt (Alt auto-repeating), let go in either order."""
+
+    def run_keys(self, seq):
+        import ctypes, queue
+        from dictate import hook as hookmod, win32 as W
+        h = hookmod.KeyHook(queue.Queue())
+        h.configure(keys.parse_key("ctrlalt"), None)
+        masked, results = [], []
+        orig = (hookmod.paste.release_alt_masked, W.CallNextHookEx)
+        hookmod.paste.release_alt_masked = lambda vk, scan, flags: masked.append(vk) or True
+        W.CallNextHookEx = lambda *a: 0
+        try:
+            for vk, down in seq:
+                kb = W.KBDLLHOOKSTRUCT(vk, 0, 0, 0, 0)
+                msg = W.WM_KEYDOWN if down else W.WM_KEYUP
+                results.append(h._callback(W.HC_ACTION, msg, ctypes.addressof(kb)))
+        finally:
+            hookmod.paste.release_alt_masked, W.CallNextHookEx = orig
+        events = []
+        while not h.events.empty():
+            events.append(h.events.get()[1])
+        return masked, results, events
+
+    def test_alt_released_last(self):
+        C, A = 0xA2, 0xA4
+        masked, results, events = self.run_keys([(C, True), (A, True)] + [(A, True)] * 5 + [(C, False), (A, False)])
+        self.assertEqual(events, [keys.PRESSED, keys.RELEASED])
+        self.assertEqual(masked, [A])
+        self.assertEqual(results[-1], 1)          # the physical release is replaced
+        self.assertEqual(results[-2], 0)          # Ctrl's release passes through
+
+    def test_alt_released_first(self):
+        C, A = 0xA2, 0xA4
+        masked, results, events = self.run_keys([(C, True), (A, True)] + [(A, True)] * 5 + [(A, False), (C, False)])
+        self.assertEqual(events, [keys.PRESSED, keys.RELEASED])
+        self.assertEqual(masked, [A])
+        self.assertEqual(results[-2], 1)
+
+    def test_ordinary_alt_use_is_left_alone(self):
+        A = 0xA4
+        masked, results, events = self.run_keys([(A, True), (0x46, True), (0x46, False), (A, False)])  # Alt+F
+        self.assertEqual((masked, events), ([], []))
+        self.assertTrue(all(r == 0 for r in results))

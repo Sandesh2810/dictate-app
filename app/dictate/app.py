@@ -207,10 +207,6 @@ class App:
     def on_key(self, ev: str) -> None:
         now = time.monotonic()
         if ev == keys.PRESSED:
-            try:
-                paste.mask_alt()  # or letting go of Alt last opens the app's menu
-            except OSError as e:
-                log.warning("could not mask the Alt key: %s", e)
             self.run_action(self.press.on_press(now))
         elif ev == keys.RELEASED:
             self.run_action(self.press.on_release(now))
@@ -301,6 +297,8 @@ class App:
             try:
                 if paste.restore_target():   # a click on the bar may have taken focus
                     time.sleep(0.12)
+                log.info("pasting %d characters into %s; Alt releases masked so far: %s", len(text),
+                         paste.describe_foreground(), getattr(self.hook, "alt_masked", "-"))
                 paste.paste(text)
                 self.status("done", "pasted")
                 ok = True

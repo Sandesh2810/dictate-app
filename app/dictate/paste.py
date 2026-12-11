@@ -107,15 +107,30 @@ def send_ctrl_v() -> None:
 VK_MASK = 0xE8  # unassigned: no app reacts to it
 
 
-def mask_alt() -> bool:
-    """While Alt is held for the dictation key, tap an unassigned key. Windows then treats
-    the later Alt release as part of a key combination, not as "open the menu": otherwise,
-    when Alt comes up after Ctrl, the window's menu takes focus and the paste lands in the
-    menu instead of the text field. True if it was sent."""
-    if not W.key_down(W.VK_MENU):
-        return False
-    seq = (W.INPUT * 2)(_key(VK_MASK, False), _key(VK_MASK, True))
-    return W.SendInput(2, seq, sizeof(W.INPUT)) == 2
+LLKHF_EXTENDED = 0x01
+KEYEVENTF_EXTENDEDKEY = 0x01
+
+
+def release_alt_masked(vk: int, scan: int, hook_flags: int) -> bool:
+    """Called by the keyboard hook for the Alt release that ends a dictation: tap an
+    unassigned key, then release Alt. Windows then counts the release as part of a key
+    combination, not as "open the menu", so focus stays in the text field for the paste.
+    True if sent (the hook then drops the original release)."""
+    up = W.INPUT()
+    up.type = W.INPUT_KEYBOARD
+    flags = W.KEYEVENTF_KEYUP | (KEYEVENTF_EXTENDEDKEY if hook_flags & LLKHF_EXTENDED else 0)
+    up.u.ki = W.KEYBDINPUT(vk, scan, flags, 0, 0)
+    seq = (W.INPUT * 3)(_key(VK_MASK, False), _key(VK_MASK, True), up)
+    return W.SendInput(3, seq, sizeof(W.INPUT)) == 3
+
+
+def describe_foreground() -> str:
+    """Which app has focus, for the log (no window titles: they can hold private text)."""
+    h = W.GetForegroundWindow()
+    if not h:
+        return "no window"
+    path = W.process_path(W.window_pid(h)) or "?"
+    return f"{os.path.basename(path)} ({W.class_name(h)}){'' if h == _target else ', not the window where dictation started'}"
 
 
 def wait_for_modifiers(timeout: float = 1.5) -> None:

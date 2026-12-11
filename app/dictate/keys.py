@@ -194,6 +194,34 @@ class ShortcutFilter:
         return None, False
 
 
+# ------------------------------------------------------------------ Alt release
+
+class AltReleaseMask:
+    """Decides which Alt release needs a mask key just before it.
+
+    Windows (and Chromium-based apps) treat an Alt that is pressed and released with no
+    other key in between as "go to the menu": focus leaves the text field and the paste is
+    lost. A held key auto-repeats, so Alt can be the last key Windows saw even after
+    another one was tapped. The only reliable place for the mask is right before the Alt
+    release itself: when a dictation key that used Alt went down, the next physical
+    release of the last held Alt is masked."""
+
+    def __init__(self):
+        self.armed = False
+
+    def on_pressed(self, held: set) -> None:
+        """A dictation (key or shortcut) started or finished with these modifiers held."""
+        if any(k in ALT for k in held):
+            self.armed = True
+
+    def on_alt_up(self, vk: int, injected: bool, alts_still_held: bool) -> bool:
+        """True: swallow this release and send mask + release instead."""
+        if injected or vk not in ALT or not self.armed or alts_still_held:
+            return False
+        self.armed = False
+        return True
+
+
 # ------------------------------------------------------------------ press logic
 
 START, STOP, CANCEL = "start", "stop", "cancel"
