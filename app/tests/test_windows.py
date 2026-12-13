@@ -69,6 +69,15 @@ class WebServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/fail", {}, token=self.s.token), (200, {"ok": False, "error": "nope"}))
         self.assertEqual(self.post("/api/missing", {}, token=self.s.token)[1]["ok"], False)
 
+    def test_window_rect_scales_centres_and_fits(self):
+        w, h = web.WINDOW_SIZE
+        self.assertEqual(web.window_rect((0, 0, 1920, 1080), 96), ((1920 - w) // 2, (1080 - h) // 2, w, h))
+        x, y, wd, ht = web.window_rect((0, 0, 1920, 1140), 120)          # 125 %
+        self.assertEqual((wd, ht), (round(w * 1.25), round(h * 1.25)))
+        self.assertEqual((x, y), ((1920 - wd) // 2, (1140 - ht) // 2))
+        self.assertEqual(web.window_rect((100, 0, 500, 300), 96), (100, 0, 400, 300))  # tiny screen: fits
+        self.assertEqual(web.window_rect((0, 0, 1920, 1080), 0)[2:], (w, h))           # unknown DPI
+
     def test_forget_window_size_keeps_other_preferences(self):
         prof = Path(tempfile.mkdtemp())
         self.assertFalse(web.forget_window_size(prof))            # nothing there yet

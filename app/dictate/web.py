@@ -6,6 +6,7 @@ Dictate knows, and the Host header must be our own address, so other programs an
 pages on this PC cannot use the API."""
 from __future__ import annotations
 
+import ctypes
 import json
 import logging
 import os
@@ -14,6 +15,7 @@ import secrets
 import shutil
 import subprocess
 import threading
+import time
 import winreg
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,9 +25,9 @@ from . import win32 as W
 
 log = logging.getLogger(__name__)
 UI_DIR = Path(__file__).resolve().parent / "ui"
-# The window opens compact, about a quarter of a laptop screen wide; the page has a layout
-# for that size (and spreads out again if the window is made bigger).
-WINDOW_SIZE = (420, 500)
+# The window opens small (logical pixels, title bar included); the page scales its full
+# layout down to fit, and back up if the window is made bigger.
+WINDOW_SIZE = (640, 440)
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".ico": "image/x-icon", ".png": "image/png", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8"}
 
@@ -170,6 +172,8 @@ class WebServer:
             subprocess.Popen([edge, f"--app={url}", f"--user-data-dir={self.profile_dir}", "--no-first-run",
                               "--no-default-browser-check", "--window-size=%d,%d" % WINDOW_SIZE, "--disable-sync",
                               "--disable-extensions"], close_fds=True)
+            # Edge does not always honour --window-size, so size the window once it appears.
+            threading.Thread(target=size_new_window, name="size-window", daemon=True).start()
         else:
             os.startfile(url)  # noqa: S606 - no Edge: the default browser
 
@@ -192,6 +196,37 @@ def forget_window_size(profile_dir: Path) -> bool:
     except (OSError, ValueError) as e:
         log.debug("could not reset the window size: %s", e)
         return False
+
+
+def window_rect(work: tuple[int, int, int, int], dpi: int, size=WINDOW_SIZE) -> tuple[int, int, int, int]:
+    """(x, y, width, height) in physical pixels: `size` (logical) at this DPI, no bigger than
+    the work area (left, top, right, bottom), centred in it."""
+    left, top, right, bottom = work
+    scale = (dpi or 96) / 96
+    wd = min(round(size[0] * scale), right - left)
+    ht = min(round(size[1] * scale), bottom - top)
+    return left + (right - left - wd) // 2, top + (bottom - top - ht) // 2, wd, ht
+
+
+def size_new_window(timeout: float = 8.0) -> bool:
+    """Wait for the window Edge is opening, then give it WINDOW_SIZE, centred on its screen."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        hwnd = find_window()
+        if hwnd:
+            try:
+                mi = W.MONITORINFO()
+                mi.cbSize = ctypes.sizeof(W.MONITORINFO)
+                W.GetMonitorInfoW(W.MonitorFromWindow(hwnd, W.MONITOR_DEFAULTTONEAREST), ctypes.byref(mi))
+                r = mi.rcWork
+                x, y, wd, ht = window_rect((r.left, r.top, r.right, r.bottom), W.GetDpiForWindow(hwnd))
+                W.SetWindowPos(hwnd, None, x, y, wd, ht, W.SWP_NOZORDER | W.SWP_NOACTIVATE)
+                return True
+            except OSError as e:
+                log.debug("could not size the window: %s", e)
+                return False
+        time.sleep(0.1)
+    return False
 
 
 def find_window():

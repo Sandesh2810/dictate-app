@@ -5,6 +5,20 @@
 <title>Dictate</title>
 <link rel="icon" href="favicon.ico">
 <script src="bridge.js"></script>
+<script>
+  // Show the full layout at any window size: scale it down to fit the window's width (never
+  // up past 100 %), so a small window is the same design, only smaller.
+  (() => {
+    const DESIGN_WIDTH = 960, SMALLEST = 0.55;
+    const fit = () => {
+      const z = Math.max(SMALLEST, Math.min(1, innerWidth / DESIGN_WIDTH));
+      document.documentElement.style.zoom = z;
+      document.documentElement.style.setProperty("--z", z);
+    };
+    fit();
+    addEventListener("resize", fit);
+  })();
+</script>
 <style>
   :root {
     color-scheme: dark;
@@ -36,7 +50,7 @@
   a { color: var(--orange); }
 
   /* ------------------------------------------------------------ layout */
-  .app { display: grid; grid-template-columns: 228px 1fr; height: 100vh; }
+  .app { display: grid; grid-template-columns: 228px 1fr; height: calc(100vh / var(--z, 1)); }
   .side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column;
           padding: 20px 14px 16px; position: relative; overflow: hidden; }
   .side::after { /* soft orange glow in the corner */
@@ -258,10 +272,10 @@
   .actions button:disabled { opacity: .5; cursor: default; }
   #msg { font-size: 12.5px; color: var(--muted); }
   #msg.ok { color: var(--ok); } #msg.err { color: var(--bad); }
-  /* ------------------------------------------------------------ compact window
-     The window opens about 420 px wide: an icon rail instead of the sidebar, and smaller
-     everything. A wider window gets the full layout above. */
-  @media (max-width: 640px) {
+  /* ------------------------------------------------------------ very small window
+     The page scales the full layout down to fit (see the script at the top), but not below
+     55 %; in a window narrower than that, an icon rail replaces the sidebar. */
+  @media (max-width: 360px) {
     body { font-size: 12px; }
     .app { grid-template-columns: 52px 1fr; }
     .side { padding: 12px 6px 10px; align-items: center; }
