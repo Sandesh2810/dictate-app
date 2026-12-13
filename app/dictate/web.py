@@ -25,9 +25,12 @@ from . import win32 as W
 
 log = logging.getLogger(__name__)
 UI_DIR = Path(__file__).resolve().parent / "ui"
-# The window opens small (logical pixels, title bar included); the page scales its full
-# layout down to fit, and back up if the window is made bigger.
-WINDOW_SIZE = (640, 440)
+# The window's size (logical pixels, title bar included). Chosen so the page shows at
+# 100 %: its smallest text is 10.5 px and help text 11.5 px, Windows' own small-text sizes.
+# The page shrinks to fit narrower windows only down to 85 %, so text never gets tiny.
+# On a small screen the window is capped at SCREEN_SHARE of the work area.
+WINDOW_SIZE = (900, 720)
+SCREEN_SHARE = 0.9
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".ico": "image/x-icon", ".png": "image/png", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8"}
 
@@ -200,11 +203,11 @@ def forget_window_size(profile_dir: Path) -> bool:
 
 def window_rect(work: tuple[int, int, int, int], dpi: int, size=WINDOW_SIZE) -> tuple[int, int, int, int]:
     """(x, y, width, height) in physical pixels: `size` (logical) at this DPI, no bigger than
-    the work area (left, top, right, bottom), centred in it."""
+    SCREEN_SHARE of the work area (left, top, right, bottom), centred in it."""
     left, top, right, bottom = work
     scale = (dpi or 96) / 96
-    wd = min(round(size[0] * scale), right - left)
-    ht = min(round(size[1] * scale), bottom - top)
+    wd = min(round(size[0] * scale), round((right - left) * SCREEN_SHARE))
+    ht = min(round(size[1] * scale), round((bottom - top) * SCREEN_SHARE))
     return left + (right - left - wd) // 2, top + (bottom - top - ht) // 2, wd, ht
 
 

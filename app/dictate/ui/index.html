@@ -6,10 +6,11 @@
 <link rel="icon" href="favicon.ico">
 <script src="bridge.js"></script>
 <script>
-  // Show the full layout at any window size: scale it down to fit the window's width (never
-  // up past 100 %), so a small window is the same design, only smaller.
+  // The window opens wide enough for the layout at 100 %. If it is made narrower, scale the
+  // layout down to fit, but never below 85 %, so text stays readable (smallest text 10.5 px
+  // at 100 %); a still narrower window gets the compact layout instead.
   (() => {
-    const DESIGN_WIDTH = 960, SMALLEST = 0.55;
+    const DESIGN_WIDTH = 820, SMALLEST = 0.85;
     const fit = () => {
       const z = Math.max(SMALLEST, Math.min(1, innerWidth / DESIGN_WIDTH));
       document.documentElement.style.zoom = z;
@@ -272,10 +273,21 @@
   .actions button:disabled { opacity: .5; cursor: default; }
   #msg { font-size: 12.5px; color: var(--muted); }
   #msg.ok { color: var(--ok); } #msg.err { color: var(--bad); }
+  /* ------------------------------------------------------------ medium window
+     The window opens about 880 px wide: the same design, a little tighter, at full size. */
+  @media (max-width: 980px) {
+    .app { grid-template-columns: 200px 1fr; }
+    .side { padding: 18px 12px 14px; }
+    .content { padding: 22px 22px 32px; }
+    .hero { grid-template-columns: 1fr 190px; padding: 22px 24px; }
+    .hero-art { width: 190px; height: 150px; }
+    .hero h2 { font-size: 25px; }
+  }
+
   /* ------------------------------------------------------------ very small window
      The page scales the full layout down to fit (see the script at the top), but not below
-     55 %; in a window narrower than that, an icon rail replaces the sidebar. */
-  @media (max-width: 360px) {
+     85 %; in a window narrower than that, an icon rail replaces the sidebar. */
+  @media (max-width: 600px) {
     body { font-size: 12px; }
     .app { grid-template-columns: 52px 1fr; }
     .side { padding: 12px 6px 10px; align-items: center; }

@@ -75,7 +75,7 @@ class WebServerTest(unittest.TestCase):
         x, y, wd, ht = web.window_rect((0, 0, 1920, 1140), 120)          # 125 %
         self.assertEqual((wd, ht), (round(w * 1.25), round(h * 1.25)))
         self.assertEqual((x, y), ((1920 - wd) // 2, (1140 - ht) // 2))
-        self.assertEqual(web.window_rect((100, 0, 500, 300), 96), (100, 0, 400, 300))  # tiny screen: fits
+        self.assertEqual(web.window_rect((100, 0, 500, 300), 96), (120, 15, 360, 270))  # tiny screen: 90 %
         self.assertEqual(web.window_rect((0, 0, 1920, 1080), 0)[2:], (w, h))           # unknown DPI
 
     def test_forget_window_size_keeps_other_preferences(self):
