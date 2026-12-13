@@ -1,7 +1,7 @@
 """Draw the Dictate logo (app/dictate/ui/logo.svg) as app icons, with the standard library only.
 
 The logo: a voice waveform that ends in a text cursor (speech becomes text), on an
-indigo-to-violet rounded square. Shapes are given in the SVG's 0..100 units; each pixel is
+near-black rounded square with a warm edge. Shapes are given in the SVG's 0..100 units; each pixel is
 4x4 supersampled for smooth edges.
 
 Writes app/dictate/assets/dictate.ico (tray, Start menu) and app/dictate/ui/favicon.ico.
@@ -16,14 +16,16 @@ APP = Path(__file__).resolve().parents[1] / "app" / "dictate"
 
 # (x, y, w, h, radius, rgb) in SVG units, painted in order after the background
 BG = (2, 2, 96, 96, 23)
-TOP_LEFT, BOTTOM_RIGHT = (0x4F, 0x46, 0xE5), (0x93, 0x33, 0xEA)
-WHITE, TEAL = (255, 255, 255), (0x5E, 0xEA, 0xD4)
+INNER = (4.5, 4.5, 91, 91, 20.5)   # the tile inside a thin warm edge
+EDGE = (0x4A, 0x3A, 0x2E)
+TOP_LEFT, BOTTOM_RIGHT = (0x2A, 0x2A, 0x30), (0x0C, 0x0C, 0x0E)
+ORANGE, CURSOR = (0xFF, 0xB0, 0x72), (0xFF, 0xF1, 0xE4)
 SHAPES = [
-    (21.25, 39, 7.5, 22, 3.75, WHITE),
-    (32.25, 27, 7.5, 46, 3.75, WHITE),
-    (43.25, 20, 7.5, 60, 3.75, WHITE),
-    (54.25, 34, 7.5, 32, 3.75, WHITE),
-    (70.5, 24, 5, 52, 2.5, TEAL),
+    (21.25, 39, 7.5, 22, 3.75, ORANGE),
+    (32.25, 27, 7.5, 46, 3.75, ORANGE),
+    (43.25, 20, 7.5, 60, 3.75, ORANGE),
+    (54.25, 34, 7.5, 32, 3.75, ORANGE),
+    (70.5, 24, 5, 52, 2.5, CURSOR),
 ]
 SS = 4  # supersamples per axis
 
@@ -41,6 +43,8 @@ def sample(u, v):
         return (0.0, 0.0, 0.0, 0.0)
     t = min(1.0, max(0.0, ((u - 2) + (v - 2)) / 192))  # diagonal gradient
     rgb = tuple(a + (b - a) * t for a, b in zip(TOP_LEFT, BOTTOM_RIGHT))
+    if not in_rrect(u, v, *INNER):
+        rgb = EDGE
     for x, y, w, h, r, col in SHAPES:
         if in_rrect(u, v, x, y, w, h, r):
             rgb = col

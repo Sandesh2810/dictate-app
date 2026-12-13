@@ -57,12 +57,12 @@ class Bar:
              "error": "NOT TYPED", "starting": "STARTING"}
     LIVE = ("starting", "listening", "paused")  # the states with a timer and buttons
     COLORS = {  # text, fill, ring
-        "starting": ("#c7cbe0", "#23263a", "#8a90a8"),
-        "listening": ("#ff5a66", "#3a1016", "#f0444f"),
-        "paused": ("#fbbf24", "#3c2808", "#f59e0b"),
-        "working": ("#c4b5fd", "#281c50", "#8b5cf6"),
-        "done": ("#4ade80", "#0a321e", "#22c55e"),
-        "error": ("#fca5a5", "#3a1016", "#f0444f"),
+        "starting": ("#cfcac3", "#222226", "#7d7a78"),
+        "listening": ("#ffb072", "#2e1c0f", "#ff9447"),
+        "paused": ("#ffd27a", "#2e2610", "#f5b942"),
+        "working": ("#ffcf9e", "#26201a", "#e8a66a"),
+        "done": ("#8fdca3", "#10261a", "#5cc77e"),
+        "error": ("#ff8f87", "#2e1210", "#ff6b62"),
     }
 
     def __init__(self, hinst, on_action, status):
@@ -213,7 +213,7 @@ class Bar:
             gdip.GdipDeleteBrush(b)
         # pill
         b = c.gradient(px, py, px + pw, py + PILL_H,
-                       [(0, argb("#131733")), (0.45, argb("#1a1542")), (1, argb("#0c0f1f"))])
+                       [(0, argb("#1f1f23")), (0.45, argb("#161618")), (1, argb("#0d0d0f"))])
         border = c.pen(argb("#ffffff", 0.09), 1)
         c.round_rect(px, py, pw, PILL_H, PILL_H / 2, brush=b, pen=border)
         gdip.GdipDeleteBrush(b)
@@ -240,7 +240,7 @@ class Bar:
         elif self.state == "working":
             self._draw_wave(c, wx, py + 5, px + pw - 12 - wx, PILL_H - 10)
         elif self.state == "error" and self.message:
-            c.text(self.message, x + bw + 8, py, px + pw - 12 - (x + bw + 8), PILL_H, 10.5, argb("#c7cbe0"))
+            c.text(self.message, x + bw + 8, py, px + pw - 12 - (x + bw + 8), PILL_H, 10.5, argb("#cfcac3"))
         self._buttons = {}
         if live:
             for i, name in enumerate(("pause", "finish", "cancel")):
@@ -250,14 +250,14 @@ class Bar:
         """The microphone logo in a 44 x 44 box at (x, y), scaled by k."""
         def X(v): return x + v * k
         def Y(v): return y + v * k
-        grad = c.gradient(x, y, x, Y(44), [(0, argb("#ff7ac8")), (0.5, argb("#c38bff")), (1, argb("#6f8dff"))])
+        grad = c.gradient(x, y, x, Y(44), [(0, argb("#ffd2a8")), (0.5, argb("#ffb072")), (1, argb("#ff8a3d"))])
         pen = c.pen(grad, 2.4 * k, brush=True)
-        body = c.gradient(x, y, x, Y(30), [(0, argb("#ffb2dc")), (0.6, argb("#d7a6ff")), (1, argb("#8fa2ff"))])
+        body = c.gradient(x, y, x, Y(30), [(0, argb("#ffe4cc")), (0.6, argb("#ffc08a")), (1, argb("#ff9a52"))])
         c.round_rect(X(15), Y(4), 14 * k, 22 * k, 7 * k, brush=body)
         c.arc(X(10), Y(10), 24 * k, 22 * k, 0, 180, pen)
         c.line(X(22), Y(32), X(22), Y(38), pen)
         c.line(X(16), Y(38), X(28), Y(38), pen)
-        pink, violet = c.pen(argb("#ff4d79"), 2.2 * k), c.pen(argb("#a78bfa"), 2.2 * k)
+        pink, violet = c.pen(argb("#ff9447"), 2.2 * k), c.pen(argb("#ffcf9e"), 2.2 * k)
         c.arc(X(4), Y(8), 14 * k, 22 * k, 120, 120, pink)
         c.arc(X(26), Y(8), 14 * k, 22 * k, -60, 120, violet)
         for o in (grad, body):
@@ -275,7 +275,7 @@ class Bar:
             b = c.solid(argb("#000000", 0.05))
             c.ellipse(cx - d - i, cy - d - i + 2, 2 * (d + i), 2 * (d + i), b)
             gdip.GdipDeleteBrush(b)
-        disc = c.gradient(cx - d, cy - d, cx + d, cy + d, [(0, argb("#1a1542")), (1, argb("#0c0f1f"))])
+        disc = c.gradient(cx - d, cy - d, cx + d, cy + d, [(0, argb("#222226")), (1, argb("#0d0d0f"))])
         border = c.pen(argb("#ffffff", 0.14) if self.hover is None else argb("#ffffff", 0.4), 1)
         c.ellipse(cx - d, cy - d, 2 * d, 2 * d, disc)
         c.arc(cx - d, cy - d, 2 * d, 2 * d, 0, 360, border)
@@ -293,9 +293,9 @@ class Bar:
         self._buttons = {"expand": (cx, cy, d)}
 
     def _draw_wave(self, c, x, y, wd, ht) -> None:
-        grad = c.gradient(x, 0, x + wd, 0, [(0, argb("#2f6bff")), (0.2, argb("#3fb6ff")), (0.4, argb("#7d7bff")),
-                                            (0.55, argb("#c06bff")), (0.7, argb("#ff5fb8")), (0.85, argb("#b17cff")),
-                                            (1, argb("#36e0ff"))])
+        grad = c.gradient(x, 0, x + wd, 0, [(0, argb("#ff7a2e")), (0.2, argb("#ffa25c")), (0.4, argb("#ffc58f")),
+                                            (0.55, argb("#ffe0c2")), (0.7, argb("#ffb072")), (0.85, argb("#ff9447")),
+                                            (1, argb("#ff7a2e"))])
         cy = y + ht / 2
         amp = (ht / 2 - 3) * (0.06 + 0.94 * self.level)
         t = self.t
@@ -317,14 +317,17 @@ class Bar:
         k = r / 16  # the icons were drawn for a 16 px radius
         self._buttons[name] = (cx, cy, r)
         if name == "finish":
-            b = c.gradient(cx - r, cy - r, cx + r, cy + r, [(0, argb("#ff7ac8")), (1, argb("#8f7bff"))])
+            b = c.gradient(cx - r, cy - r, cx + r, cy + r, [(0, argb("#ffc08a")), (1, argb("#ff8a3d"))])
             c.ellipse(cx - r, cy - r, 2 * r, 2 * r, b)
             gdip.GdipDeleteBrush(b)
         elif self.hover == name:
             b = c.solid(argb("#ffffff", 0.12))
             c.ellipse(cx - r, cy - r, 2 * r, 2 * r, b)
             gdip.GdipDeleteBrush(b)
-        col = argb("#ffffff") if name == "finish" or self.hover == name else argb("#c7cbe0")
+        if name == "finish":
+            col = argb("#1a0f06")          # dark tick on the orange button
+        else:
+            col = argb("#ffffff") if self.hover == name else argb("#cfcac3")
         if name == "pause" and self.state == "paused":   # play
             b = c.solid(col)
             c.polygon([(cx - 3.5 * k, cy - 6 * k), (cx - 3.5 * k, cy + 6 * k), (cx + 6 * k, cy)], b)

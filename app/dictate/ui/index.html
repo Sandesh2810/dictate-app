@@ -6,103 +6,378 @@
 <link rel="icon" href="favicon.ico">
 <script src="bridge.js"></script>
 <style>
-  :root { color-scheme: light dark; font-family: "Segoe UI", system-ui, sans-serif; }
-  body { margin: 0; padding: 14px 20px 18px; background: Canvas; color: CanvasText; }
-  h1 { font-size: 15px; margin: 0 0 10px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
-  .tabs { margin-left: auto; display: flex; gap: 4px; }
-  .tabs button { font: inherit; font-size: 12px; font-weight: 500; padding: 4px 12px; border-radius: 6px;
-                 border: 1px solid #d1d5db; background: transparent; color: inherit; cursor: pointer; }
-  .tabs button[aria-selected="true"] { background: #2563eb; border-color: #2563eb; color: white; }
-  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px;
-          font-weight: 600; background: #e5e7eb; color: #111827; }
-  .pill.listening { background: #fee2e2; color: #991b1b; }
-  .pill.working { background: #fef3c7; color: #92400e; }
-  .pill.done { background: #dcfce7; color: #166534; }
-  .pill.error { background: #fecaca; color: #7f1d1d; }
-  .hint { font-size: 12px; opacity: .75; margin: 6px 0 14px; line-height: 1.5; }
-  kbd { font: 11px ui-monospace, Consolas, monospace; border: 1px solid #9ca3af; border-radius: 4px; padding: 1px 5px; }
-  .box { border: 1px solid #d1d5db; border-radius: 8px; padding: 10px 12px; min-height: 48px;
-         font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
-  .interim { opacity: .6; font-style: italic; }
-  .meta { font-size: 12px; opacity: .8; margin-top: 10px; line-height: 1.6; }
-  .notes { font-size: 11px; opacity: .7; margin-top: 6px; white-space: pre-wrap; }
+  :root {
+    color-scheme: dark;
+    --bg: #0a0a0b;            /* near black */
+    --panel: #121214;         /* sidebar */
+    --card: #17171a;          /* dark gray cards */
+    --card-2: #1e1e22;
+    --line: #2a2a2f;
+    --line-2: #36363c;
+    --text: #f3efe9;
+    --muted: #a3a1a8;
+    --faint: #6f6d75;
+    --orange: #ffb072;        /* light orange accent */
+    --orange-2: #ff9447;      /* deeper orange for gradients */
+    --orange-ink: #1a0f06;    /* text on orange */
+    --orange-soft: rgba(255, 176, 114, .12);
+    --orange-line: rgba(255, 176, 114, .38);
+    --ok: #8fdca3; --ok-soft: rgba(143, 220, 163, .12);
+    --bad: #ff7a72; --bad-soft: rgba(255, 122, 114, .12);
+    --warn: #ffd27a;
+    --radius: 14px;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 13px; }
+  ::selection { background: rgba(255, 176, 114, .35); }
   [hidden] { display: none !important; }
+  a { color: var(--orange); }
 
-  form { display: grid; gap: 14px; }
-  label.field { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
-  .help { font-size: 11.5px; font-weight: 400; opacity: .72; line-height: 1.45; }
-  select, input[type=text], textarea { font: inherit; font-size: 13px; font-weight: 400; padding: 6px 8px;
-         border: 1px solid #9ca3af; border-radius: 6px; background: Field; color: FieldText; }
-  textarea { font: 12.5px ui-monospace, Consolas, monospace; min-height: 120px; resize: vertical; }
-  fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 4px; }
-  legend { font-size: 13px; font-weight: 600; margin-bottom: 4px; padding: 0; }
-  fieldset label { font-size: 13px; display: flex; gap: 6px; align-items: baseline; }
-  .actions { display: flex; align-items: center; gap: 10px; }
-  .actions button { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 16px; border-radius: 6px;
-                    border: 0; background: #2563eb; color: white; cursor: pointer; }
-  .actions button:disabled { opacity: .5; cursor: default; }
-  #msg { font-size: 12px; }
-  #msg.ok { color: #15803d; } #msg.err { color: #b91c1c; }
-  .warn { font-size: 12px; color: #b45309; }
+  /* ------------------------------------------------------------ layout */
+  .app { display: grid; grid-template-columns: 228px 1fr; height: 100vh; }
+  .side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column;
+          padding: 20px 14px 16px; position: relative; overflow: hidden; }
+  .side::after { /* soft orange glow in the corner */
+    content: ""; position: absolute; left: -80px; bottom: -110px; width: 300px; height: 260px; pointer-events: none;
+    background: radial-gradient(closest-side, rgba(255, 148, 71, .16), transparent); }
+  .brand { display: flex; align-items: center; gap: 11px; padding: 0 6px 20px; }
+  .brand img { width: 38px; height: 38px; filter: drop-shadow(0 6px 14px rgba(255, 148, 71, .28)); }
+  .brand b { display: block; font-size: 17px; font-weight: 650; letter-spacing: .2px; }
+  .brand small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
 
-  .entry { border: 1px solid #d1d5db; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
-  .entry .top { display: flex; align-items: center; gap: 8px; font-size: 11.5px; opacity: .75; margin-bottom: 4px; }
-  .entry .top .copy { margin-left: auto; font: inherit; font-size: 12px; font-weight: 600; padding: 2px 10px;
-                      border-radius: 5px; border: 1px solid #9ca3af; background: transparent; color: inherit; cursor: pointer; opacity: 1; }
-  .entry .top .copy.ok { border-color: #16a34a; color: #16a34a; }
+  .tabs { display: grid; gap: 4px; }
+  .tabs button { font: inherit; font-size: 13.5px; font-weight: 550; display: flex; align-items: center; gap: 11px;
+                 width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid transparent;
+                 background: transparent; color: var(--muted); cursor: pointer; text-align: left;
+                 transition: background .15s, color .15s, border-color .15s; }
+  .tabs button svg { width: 18px; height: 18px; flex: none; opacity: .85; }
+  .tabs button:hover { background: var(--card); color: var(--text); }
+  .tabs button[aria-selected="true"] { background: var(--orange-soft); border-color: var(--orange-line); color: var(--orange); }
+  .tabs button[aria-selected="true"] svg { opacity: 1; }
+  .tabs button:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+
+  .side-foot { margin-top: auto; position: relative; z-index: 1; display: grid; gap: 12px; }
+  .side-art { width: 100%; height: 54px; opacity: .9; }
+  .statusbox { border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 10px 12px;
+               display: grid; gap: 6px; }
+  .statusbox .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--faint); font-weight: 600; }
+
+  .content { overflow-y: auto; padding: 26px 30px 40px; scrollbar-color: var(--line-2) transparent; }
+  .content > section { max-width: 760px; margin: 0 auto; animation: rise .25s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .page-head { display: flex; align-items: flex-end; gap: 14px; margin-bottom: 18px; }
+  .page-head h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.2px; }
+  .page-head p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; max-width: 560px; }
+  .page-head .icon { width: 44px; height: 44px; border-radius: 12px; flex: none; display: grid; place-items: center;
+                     background: linear-gradient(145deg, #2a1d12, #17171a); border: 1px solid var(--orange-line); }
+  .page-head .icon svg { width: 22px; height: 22px; color: var(--orange); }
+
+  /* ------------------------------------------------------------ status pill */
+  .pill { display: inline-flex; align-items: center; gap: 7px; align-self: start; justify-self: start;
+          padding: 4px 11px 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+          background: var(--card-2); color: var(--muted); border: 1px solid var(--line-2); }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill.listening { background: var(--orange-soft); color: var(--orange); border-color: var(--orange-line); }
+  .pill.listening::before { animation: blink 1s ease-in-out infinite; }
+  .pill.working { background: rgba(255, 210, 122, .1); color: var(--warn); border-color: rgba(255, 210, 122, .35); }
+  .pill.done { background: var(--ok-soft); color: var(--ok); border-color: rgba(143, 220, 163, .35); }
+  .pill.error { background: var(--bad-soft); color: var(--bad); border-color: rgba(255, 122, 114, .4); }
+  @keyframes blink { 50% { opacity: .25; } }
+
+  /* ------------------------------------------------------------ shared pieces */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
+  .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .card-head .ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none;
+                   background: var(--orange-soft); color: var(--orange); }
+  .card-head .ic svg { width: 16px; height: 16px; }
+  .card-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+  .card-head .sub { font-size: 11.5px; color: var(--muted); }
+  .hint { font-size: 12.5px; color: var(--muted); margin: 6px 0 14px; line-height: 1.6; }
+  kbd { font: 600 11px "Cascadia Mono", ui-monospace, Consolas, monospace; color: var(--text);
+        background: linear-gradient(#26262b, #1c1c20); border: 1px solid var(--line-2); border-bottom-width: 2px;
+        border-radius: 5px; padding: 1px 6px; }
+  .help { font-size: 11.5px; font-weight: 400; color: var(--muted); line-height: 1.55; }
+  .warn { font-size: 12px; color: var(--warn); }
+
+  /* ------------------------------------------------------------ dictation tab */
+  .hero { position: relative; overflow: hidden; display: grid; grid-template-columns: 1fr 250px; gap: 10px;
+          align-items: center; padding: 26px 28px; border-radius: 18px; border: 1px solid var(--line);
+          background:
+            radial-gradient(420px 260px at 88% 50%, rgba(255, 148, 71, .20), transparent 70%),
+            linear-gradient(135deg, #1b1b1f 0%, #121214 60%, #0f0f11 100%); }
+  .hero::before { /* faint dotted grid */
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+    background-image: radial-gradient(rgba(255, 255, 255, .06) 1px, transparent 1px); background-size: 18px 18px;
+    mask-image: linear-gradient(90deg, transparent, #000 60%); }
+  .hero-copy { position: relative; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 650; letter-spacing: 1.4px;
+             text-transform: uppercase; color: var(--orange); }
+  .hero h2 { margin: 8px 0 4px; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.4px; }
+  .hero h2 em { font-style: normal; background: linear-gradient(90deg, var(--orange), var(--orange-2));
+                -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .hint { margin: 8px 0 16px; max-width: 420px; }
+  .keycaps { display: flex; align-items: center; gap: 8px; }
+  .keycaps .cap { min-width: 46px; padding: 8px 12px 10px; text-align: center; font: 650 13px "Segoe UI", sans-serif;
+                  color: var(--text); border-radius: 10px; border: 1px solid var(--line-2); border-bottom: 4px solid #0a0a0b;
+                  background: linear-gradient(#2b2b31, #1d1d21); box-shadow: 0 6px 16px rgba(0, 0, 0, .45); }
+  .keycaps .plus { color: var(--faint); font-weight: 600; }
+  .keycaps { flex-wrap: wrap; row-gap: 10px; }
+  .keycaps .group { display: inline-flex; align-items: center; gap: 8px; }
+  .keycaps .or { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 1px; color: var(--orange); padding: 0 4px; }
+  body[data-state="listening"] .keycaps .cap { border-color: var(--orange-line); border-bottom-color: #3a2312;
+       transform: translateY(2px); box-shadow: 0 0 0 3px var(--orange-soft), 0 4px 10px rgba(0, 0, 0, .4); color: var(--orange); }
+  .hero-art { position: relative; width: 250px; height: 190px; }
+  .hero-art svg { width: 100%; height: 100%; overflow: visible; }
+  .hero-art .ring { transform-box: fill-box; transform-origin: center; animation: ring 3.2s ease-out infinite; }
+  .hero-art .ring.r2 { animation-delay: 1.07s; } .hero-art .ring.r3 { animation-delay: 2.14s; }
+  @keyframes ring { 0% { transform: scale(.7); opacity: .55; } 100% { transform: scale(1.35); opacity: 0; } }
+  .hero-art .bar { transform-box: fill-box; transform-origin: center; animation: bar 1.6s ease-in-out infinite; }
+  @keyframes bar { 0%, 100% { transform: scaleY(.45); } 50% { transform: scaleY(1); } }
+  body[data-state="listening"] .hero-art .bar { animation-duration: .55s; }
+  body[data-state="listening"] .hero-art .ring { animation-duration: 1.4s; }
+  @media (prefers-reduced-motion: reduce) { .hero-art .bar, .hero-art .ring, .pill::before { animation: none !important; } }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 0; }
+  .step { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 12px;
+          background: var(--card); border: 1px solid var(--line); }
+  .step .n { width: 34px; height: 34px; border-radius: 10px; flex: none; display: grid; place-items: center;
+             background: linear-gradient(145deg, #2c1e12, #1d1d21); border: 1px solid var(--orange-line); color: var(--orange); }
+  .step .n svg { width: 17px; height: 17px; }
+  .step b { display: block; font-size: 13px; font-weight: 650; margin-bottom: 2px; }
+  .step span { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+
+  .box { border: 1px solid var(--line); background: #111113; border-radius: 12px; padding: 14px 16px; min-height: 84px;
+         font-size: 14.5px; line-height: 1.6; white-space: pre-wrap; user-select: text; }
+  .box:empty::before { content: "Your words will appear here as you speak."; color: var(--faint); font-style: italic; }
+  body[data-state="listening"] .box { border-color: var(--orange-line); box-shadow: 0 0 0 3px var(--orange-soft); }
+  .interim { color: var(--muted); font-style: italic; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  .stat { background: #111113; border: 1px solid var(--line); border-radius: 11px; padding: 10px 12px; }
+  .stat .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; color: var(--faint); font-weight: 650; }
+  .stat .v { font-size: 19px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat.main .v { color: var(--orange); }
+  .meta { font-size: 11.5px; color: var(--faint); margin-top: 10px; line-height: 1.6; }
+  .notes { font-size: 11px; color: var(--faint); margin-top: 6px; white-space: pre-wrap; }
+
+  /* ------------------------------------------------------------ history */
+  .hbar { display: flex; gap: 10px; margin-bottom: 14px; }
+  .search { flex: 1; min-width: 0; position: relative; }
+  .search svg { position: absolute; left: 12px; top: 50%; width: 15px; height: 15px; transform: translateY(-50%); color: var(--faint); }
+  .search input { width: 100%; padding-left: 36px !important; }
+  .entry { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+           padding: 12px 14px 12px 18px; margin-bottom: 10px; transition: border-color .15s; }
+  .entry::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0;
+                   background: linear-gradient(var(--orange), var(--orange-2)); opacity: .8; }
+  .entry:hover { border-color: var(--line-2); }
+  .entry .top { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--faint); margin-bottom: 6px; }
+  .entry .top .copy { margin-left: auto; font: inherit; font-size: 12px; font-weight: 600; padding: 3px 11px;
+                      border-radius: 7px; border: 1px solid var(--line-2); background: var(--card-2); color: var(--text); cursor: pointer; }
+  .entry .top .copy:hover:not(:disabled) { border-color: var(--orange-line); color: var(--orange); }
+  .entry .top .copy.ok { border-color: rgba(143, 220, 163, .5); color: var(--ok); }
   .entry .top .copy + .del { margin-left: 0; }
-  .entry .top .del:hover:not(:disabled) { border-color: #dc2626; color: #dc2626; }
-  .entry .body { font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; user-select: text; }
-  .entry .flag { font-size: 11.5px; color: #b45309; margin-top: 4px; }
-  .hbar { display: flex; gap: 8px; margin-bottom: 10px; }
-  .hbar input { flex: 1; min-width: 0; }
-  button.ghost, button.solid { font: inherit; font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 6px;
-         cursor: pointer; white-space: nowrap; }
-  button.ghost { border: 1px solid #9ca3af; background: transparent; color: inherit; }
-  button.ghost.danger { border-color: #dc2626; color: #dc2626; }
-  button.ghost:disabled { opacity: .45; cursor: default; }
-  button.solid.danger { border: 0; background: #dc2626; color: white; }
-  .notice { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 8px 10px; margin-bottom: 10px;
-            border-radius: 8px; border: 1px solid #d1d5db; }
+  .entry .top .del:hover:not(:disabled) { border-color: rgba(255, 122, 114, .5); color: var(--bad); }
+  .entry .body { font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; user-select: text; }
+  .entry .flag { font-size: 11.5px; color: var(--warn); margin-top: 6px; }
+  .notice { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 10px 12px; margin-bottom: 12px;
+            border-radius: 11px; border: 1px solid var(--orange-line); background: var(--orange-soft); }
   .notice span { flex: 1; }
+  .empty { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 34px 20px; color: var(--muted);
+           border: 1px dashed var(--line-2); border-radius: var(--radius); }
+  .empty svg { width: 150px; height: 110px; }
+  .empty b { color: var(--text); font-size: 14px; }
 
-  .keys { display: grid; gap: 8px; padding: 10px 12px; margin-bottom: 16px; border: 1px solid #d1d5db; border-radius: 8px; }
-  .keys-title { font-size: 13px; font-weight: 600; }
-  .keyrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; }
-  .keyrow .name { font-size: 12.5px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
-  .keyrow .chip { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #e5e7eb; color: #374151; }
-  .keyrow .chip.ok { background: #dcfce7; color: #166534; }
-  .keyrow .chip.missing { background: #fee2e2; color: #991b1b; }
-  .keyrow .entry2 { grid-column: 1 / -1; display: flex; gap: 6px; }
-  .keyrow input { flex: 1; min-width: 0; font: 12.5px ui-monospace, Consolas, monospace; padding: 5px 8px;
-                  border: 1px solid #9ca3af; border-radius: 6px; background: Field; color: FieldText; }
-  #keymsg { font-size: 12px; } #keymsg.ok { color: #15803d; } #keymsg.err { color: #b91c1c; }
+  /* ------------------------------------------------------------ buttons and fields */
+  button.ghost, button.solid { font: inherit; font-size: 12px; font-weight: 600; padding: 7px 13px; border-radius: 9px;
+         cursor: pointer; white-space: nowrap; transition: border-color .15s, color .15s, background .15s; }
+  button.ghost { border: 1px solid var(--line-2); background: var(--card-2); color: var(--text); }
+  button.ghost:hover:not(:disabled) { border-color: var(--orange-line); color: var(--orange); }
+  button.ghost.danger { color: var(--bad); border-color: rgba(255, 122, 114, .35); }
+  button.ghost.danger:hover:not(:disabled) { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
+  button.ghost:disabled { opacity: .4; cursor: default; }
+  button.solid.danger { border: 0; background: var(--bad); color: #1c0806; }
+  select, input[type=text], input[type=password], textarea {
+         font: inherit; font-size: 13px; font-weight: 400; padding: 9px 11px; width: 100%;
+         border: 1px solid var(--line-2); border-radius: 10px; background: #0f0f11; color: var(--text);
+         transition: border-color .15s, box-shadow .15s; }
+  select { cursor: pointer; }
+  select option { background: #17171a; color: var(--text); }
+  input::placeholder, textarea::placeholder { color: var(--faint); }
+  select:focus, input:focus, textarea:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px var(--orange-soft); }
+  textarea { font: 400 12.5px "Cascadia Mono", ui-monospace, Consolas, monospace; min-height: 130px; resize: vertical; line-height: 1.55; }
+
+  /* ------------------------------------------------------------ settings */
+  #settings .stack { display: grid; gap: 14px; }
+  form { display: grid; gap: 14px; }
+  .group { display: grid; gap: 16px; }
+  label.field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+  fieldset { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+  legend { font-size: 13px; font-weight: 600; margin-bottom: 8px; padding: 0; }
+  fieldset > .help { grid-column: 1 / -1; margin-bottom: 2px; }
+  fieldset label { font-size: 12.5px; display: flex; gap: 9px; align-items: center; padding: 10px 12px; border-radius: 10px;
+                   border: 1px solid var(--line-2); background: #111113; cursor: pointer; line-height: 1.4;
+                   transition: border-color .15s, background .15s; }
+  fieldset label:hover { border-color: var(--faint); }
+  fieldset label:has(input:checked) { border-color: var(--orange); background: var(--orange-soft); }
+  input[type=radio] { accent-color: var(--orange); width: 15px; height: 15px; flex: none; margin: 0; }
+  .divider { height: 1px; background: var(--line); margin: 2px 0; }
+
+  .toggle { display: flex !important; gap: 14px; align-items: flex-start; font-weight: 600; cursor: pointer; }
+  .toggle input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; margin: 1px 0 0; cursor: pointer;
+         width: 38px; height: 22px; border-radius: 999px; background: #2d2d33; border: 1px solid var(--line-2); position: relative;
+         transition: background .18s, border-color .18s; }
+  .toggle input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+         border-radius: 50%; background: #d9d6d0; transition: transform .18s, background .18s; }
+  .toggle input[type=checkbox]:checked { background: var(--orange); border-color: var(--orange); }
+  .toggle input[type=checkbox]:checked::after { transform: translateX(16px); background: var(--orange-ink); }
+  .toggle input[type=checkbox]:focus-visible { box-shadow: 0 0 0 3px var(--orange-soft); outline: none; }
+
+  .keys { display: grid; gap: 12px; }
+  .keys-title { display: none; }
+  #keyrows { display: grid; gap: 10px; }
+  .keyrow { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center; padding: 12px 14px;
+            border-radius: 11px; background: #111113; border: 1px solid var(--line); }
+  .keyrow .name { font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .keyrow .chip { font-size: 11px; font-weight: 650; padding: 2px 9px; border-radius: 999px; background: var(--card-2); color: var(--muted);
+                  border: 1px solid var(--line-2); }
+  .keyrow .chip.ok { background: var(--ok-soft); color: var(--ok); border-color: rgba(143, 220, 163, .35); }
+  .keyrow .chip.missing { background: var(--bad-soft); color: var(--bad); border-color: rgba(255, 122, 114, .4); }
+  .keyrow .entry2 { grid-column: 1 / -1; display: flex; gap: 8px; }
+  .keyrow input { flex: 1; min-width: 0; font: 12.5px "Cascadia Mono", ui-monospace, Consolas, monospace; padding: 8px 10px; }
+  #keymsg { font-size: 12px; } #keymsg.ok { color: var(--ok); } #keymsg.err { color: var(--bad); }
+
+  .actions { position: sticky; bottom: -40px; display: flex; align-items: center; gap: 14px; padding: 14px 20px 18px;
+             margin: 0 -2px; border-radius: var(--radius); background: rgba(10, 10, 11, .88); backdrop-filter: blur(8px);
+             border: 1px solid var(--line); }
+  .actions button { font: inherit; font-size: 13.5px; font-weight: 700; padding: 10px 26px; border-radius: 10px; border: 0;
+                    color: var(--orange-ink); cursor: pointer; background: linear-gradient(135deg, #ffc08a, var(--orange-2));
+                    box-shadow: 0 8px 22px rgba(255, 148, 71, .25); transition: filter .15s, transform .1s; }
+  .actions button:hover:not(:disabled) { filter: brightness(1.06); }
+  .actions button:active:not(:disabled) { transform: translateY(1px); }
+  .actions button:disabled { opacity: .5; cursor: default; }
+  #msg { font-size: 12.5px; color: var(--muted); }
+  #msg.ok { color: var(--ok); } #msg.err { color: var(--bad); }
 </style>
 </head>
 <body>
-  <h1><img src="logo.svg" alt="" width="22" height="22"> Dictate <span id="status" class="pill">starting</span>
-    <span class="tabs" role="tablist">
-      <button role="tab" id="tab-main" aria-selected="true">Dictation</button>
-      <button role="tab" id="tab-history" aria-selected="false">History</button>
-      <button role="tab" id="tab-settings" aria-selected="false">Settings</button>
-    </span>
-  </h1>
-
-  <section id="main">
-    <div class="hint">
-      Hold <kbd id="hotkey">Ctrl + Alt</kbd> and talk; release to paste into the app you are in.
-      Tap it quickly instead to talk hands-free, and tap again to finish.
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <img src="logo.svg" alt="">
+      <div><b>Dictate</b><small>Speak. It types.</small></div>
     </div>
-    <div id="text" class="box"></div>
-    <div id="meta" class="meta"></div>
-    <div id="notes" class="notes"></div>
+
+    <nav class="tabs" role="tablist" aria-label="Dictate">
+      <button role="tab" id="tab-main" aria-selected="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        Dictation</button>
+      <button role="tab" id="tab-history" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
+        History</button>
+      <button role="tab" id="tab-settings" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+        Settings</button>
+    </nav>
+
+    <div class="side-foot">
+      <svg class="side-art" viewBox="0 0 200 54" aria-hidden="true">
+        <defs><linearGradient id="sw" x1="0" x2="1"><stop offset="0" stop-color="#ff9447" stop-opacity="0"/><stop offset=".5" stop-color="#ffb072"/><stop offset="1" stop-color="#ff9447" stop-opacity="0"/></linearGradient></defs>
+        <g fill="url(#sw)">
+          <rect x="6" y="24" width="4" height="6" rx="2"/><rect x="16" y="20" width="4" height="14" rx="2"/><rect x="26" y="16" width="4" height="22" rx="2"/>
+          <rect x="36" y="21" width="4" height="12" rx="2"/><rect x="46" y="11" width="4" height="32" rx="2"/><rect x="56" y="6" width="4" height="42" rx="2"/>
+          <rect x="66" y="14" width="4" height="26" rx="2"/><rect x="76" y="19" width="4" height="16" rx="2"/><rect x="86" y="9" width="4" height="36" rx="2"/>
+          <rect x="96" y="3" width="4" height="48" rx="2"/><rect x="106" y="12" width="4" height="30" rx="2"/><rect x="116" y="18" width="4" height="18" rx="2"/>
+          <rect x="126" y="8" width="4" height="38" rx="2"/><rect x="136" y="15" width="4" height="24" rx="2"/><rect x="146" y="20" width="4" height="14" rx="2"/>
+          <rect x="156" y="13" width="4" height="28" rx="2"/><rect x="166" y="19" width="4" height="16" rx="2"/><rect x="176" y="22" width="4" height="10" rx="2"/>
+          <rect x="186" y="24" width="4" height="6" rx="2"/>
+        </g>
+      </svg>
+      <div class="statusbox">
+        <span class="lbl">Status</span>
+        <span id="status" class="pill">starting</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="content">
+  <section id="main">
+    <div class="hero">
+      <div class="hero-copy">
+        <span class="eyebrow">Voice to text, anywhere</span>
+        <h2>Hold, speak, <em>let go.</em></h2>
+        <div class="hint">
+          Hold <kbd id="hotkey">Ctrl + Alt</kbd> and talk; release to paste into the app you are in.
+          Tap it quickly instead to talk hands-free, and tap again to finish.
+        </div>
+        <div class="keycaps" id="keycaps" aria-hidden="true"></div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <svg viewBox="0 0 250 190">
+          <defs>
+            <radialGradient id="hg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ff9447" stop-opacity=".45"/><stop offset="1" stop-color="#ff9447" stop-opacity="0"/></radialGradient>
+            <linearGradient id="mic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd2a8"/><stop offset="1" stop-color="#ff9447"/></linearGradient>
+            <linearGradient id="disc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a2a30"/><stop offset="1" stop-color="#121214"/></linearGradient>
+          </defs>
+          <circle cx="125" cy="95" r="92" fill="url(#hg)"/>
+          <circle class="ring" cx="125" cy="95" r="58" fill="none" stroke="#ffb072" stroke-width="1.5"/>
+          <circle class="ring r2" cx="125" cy="95" r="58" fill="none" stroke="#ffb072" stroke-width="1.5"/>
+          <circle class="ring r3" cx="125" cy="95" r="58" fill="none" stroke="#ffb072" stroke-width="1.5"/>
+          <g fill="#ffb072">
+            <rect class="bar" x="10" y="80" width="6" height="30" rx="3" style="animation-delay:-.2s"/>
+            <rect class="bar" x="22" y="68" width="6" height="54" rx="3" style="animation-delay:-.5s"/>
+            <rect class="bar" x="34" y="76" width="6" height="38" rx="3" style="animation-delay:-.9s"/>
+            <rect class="bar" x="46" y="62" width="6" height="66" rx="3" style="animation-delay:-.3s"/>
+            <rect class="bar" x="198" y="62" width="6" height="66" rx="3" style="animation-delay:-.7s"/>
+            <rect class="bar" x="210" y="76" width="6" height="38" rx="3" style="animation-delay:-.1s"/>
+            <rect class="bar" x="222" y="68" width="6" height="54" rx="3" style="animation-delay:-1.1s"/>
+            <rect class="bar" x="234" y="80" width="6" height="30" rx="3" style="animation-delay:-.6s"/>
+          </g>
+          <circle cx="125" cy="95" r="50" fill="url(#disc)" stroke="#3a3a40"/>
+          <rect x="112" y="66" width="26" height="40" rx="13" fill="url(#mic)"/>
+          <path d="M103 94a22 22 0 0 0 44 0" fill="none" stroke="#ffb072" stroke-width="4" stroke-linecap="round"/>
+          <path d="M125 116v10M115 127h20" stroke="#ffb072" stroke-width="4" stroke-linecap="round"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="steps">
+      <div class="step"><div class="n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2.5"/><path d="M7 11h.01M11 11h.01M15 11h.01M8 15h8"/></svg></div>
+        <div><b>Hold the keys</b><span>In any app, wherever your cursor is.</span></div></div>
+      <div class="step"><div class="n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></div>
+        <div><b>Speak naturally</b><span>Pauses, ums and restarts are fine.</span></div></div>
+      <div class="step"><div class="n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></div>
+        <div><b>Let go</b><span>Polished text is typed in for you.</span></div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+        <div><h3>Latest dictation</h3><div class="sub">What you said, after polishing</div></div>
+      </div>
+      <div id="text" class="box"></div>
+      <div id="stats" class="stats" hidden>
+        <div class="stat main"><div class="k">Key-up to text</div><div class="v" id="st-total">-</div></div>
+        <div class="stat"><div class="k">Speech recognition</div><div class="v" id="st-asr">-</div></div>
+        <div class="stat"><div class="k">Polish</div><div class="v" id="st-clean">-</div></div>
+      </div>
+      <div id="meta" class="meta"></div>
+      <div id="notes" class="notes"></div>
+    </div>
   </section>
 
   <section id="history" hidden>
-    <div class="hint">Every dictation is saved here the moment its text is ready, before it is typed,
-      so nothing is lost if an app or the computer crashes.</div>
+    <div class="page-head">
+      <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span>
+      <div><h2>History</h2>
+      <p class="hint" style="margin:4px 0 0">Every dictation is saved here the moment its text is ready, before it is typed,
+        so nothing is lost if an app or the computer crashes.</p></div>
+    </div>
     <div class="hbar">
-      <input type="text" id="hsearch" placeholder="Search your dictations" spellcheck="false" autocomplete="off">
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="text" id="hsearch" placeholder="Search your dictations" spellcheck="false" autocomplete="off">
+      </div>
       <button id="hclear" class="ghost danger" type="button">Clear history</button>
     </div>
     <div id="hconfirm" class="notice" hidden>
@@ -115,11 +390,33 @@
       <button id="hundobtn" class="ghost" type="button">Undo</button>
     </div>
     <div id="hlist"></div>
-    <div id="hempty" class="hint" hidden>Nothing yet. Your dictations will appear here.</div>
+    <div id="hempty" class="empty" hidden>
+      <svg viewBox="0 0 150 110" aria-hidden="true">
+        <rect x="22" y="18" width="106" height="74" rx="12" fill="#17171a" stroke="#36363c"/>
+        <rect x="36" y="34" width="58" height="7" rx="3.5" fill="#2d2d33"/>
+        <rect x="36" y="48" width="78" height="7" rx="3.5" fill="#2d2d33"/>
+        <rect x="36" y="62" width="44" height="7" rx="3.5" fill="#2d2d33"/>
+        <circle cx="118" cy="82" r="20" fill="#1e1e22" stroke="#ffb072" stroke-width="1.5"/>
+        <rect x="113" y="70" width="10" height="16" rx="5" fill="#ffb072"/>
+        <path d="M108 81a10 10 0 0 0 20 0M118 91v4" fill="none" stroke="#ffb072" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <b>Nothing yet</b>
+      <span>Your dictations will appear here.</span>
+    </div>
   </section>
 
   <section id="settings" hidden>
-    <div class="keys">
+    <div class="page-head">
+      <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>
+      <div><h2>Settings</h2><p>Keys, shortcuts, how your words are polished, and your personal vocabulary.</p></div>
+    </div>
+
+    <div class="stack">
+    <div class="card keys">
+      <div class="card-head">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2"/></svg></span>
+        <div><h3>API keys</h3><div class="sub">Your own accounts, stored encrypted on this PC</div></div>
+      </div>
       <div class="keys-title">API keys</div>
       <div class="help">Dictate uses your own accounts with these services. Keys are stored encrypted in
         Windows Credential Manager on this PC and are never shown again after saving.
@@ -127,71 +424,99 @@
       <div id="keyrows"></div>
       <span id="keymsg" role="status"></span>
     </div>
+
     <form id="form">
-      <label class="field">Dictation key (hold to talk)
-        <select id="key"></select>
-        <span class="help">Pressing any other key while holding it (for example Ctrl + Alt + T) counts as
-          a shortcut: that dictation is cancelled and the shortcut still works.</span>
-        <span id="keywarn" class="warn" hidden>The keyboard hook could not start, so only the shortcut below works.</span>
-      </label>
+      <div class="card group">
+        <div class="card-head" style="margin-bottom:0">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="12" rx="2.5"/><path d="M7 11h.01M11 11h.01M15 11h.01M8 15h8"/></svg></span>
+          <div><h3>Keyboard</h3><div class="sub">How you start a dictation</div></div>
+        </div>
+        <label class="field">Dictation key (hold to talk)
+          <select id="key"></select>
+          <span class="help">Pressing any other key while holding it (for example Ctrl + Alt + T) counts as
+            a shortcut: that dictation is cancelled and the shortcut still works.</span>
+          <span id="keywarn" class="warn" hidden>The keyboard hook could not start, so only the shortcut below works.</span>
+        </label>
 
-      <label class="field">Shortcut (also hold to talk)
-        <input type="text" id="shortcut" placeholder="ctrl+shift+space" spellcheck="false" autocomplete="off">
-        <span class="help">Modifiers plus one key, for example <kbd>ctrl+shift+space</kbd>, <kbd>alt+space</kbd>
-          or <kbd>F9</kbd>. Leave empty for none.</span>
-      </label>
+        <label class="field">Shortcut (also hold to talk)
+          <input type="text" id="shortcut" placeholder="ctrl+shift+space" spellcheck="false" autocomplete="off">
+          <span class="help">Modifiers plus one key, for example <kbd>ctrl+shift+space</kbd>, <kbd>alt+space</kbd>
+            or <kbd>F9</kbd>. Leave empty for none.</span>
+        </label>
+      </div>
 
-      <fieldset id="styles"><legend>Cleanup</legend></fieldset>
+      <div class="card group">
+        <div class="card-head" style="margin-bottom:0">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></span>
+          <div><h3>Polishing</h3><div class="sub">How your words are cleaned up before they are typed</div></div>
+        </div>
+        <fieldset id="styles"><legend>Cleanup</legend></fieldset>
 
-      <fieldset id="models"><legend>AI model for cleanup</legend>
-        <span class="help" style="display:block">Best removes repeated words and restarts and fixes
-          misheard words most reliably. Both are equally fast. Prices are what Anthropic charges your
-          API key; the lower figure applies when dictations come within 5 minutes of each other.</span>
-      </fieldset>
+        <fieldset id="models"><legend>AI model for cleanup</legend>
+          <span class="help" style="display:block">Best removes repeated words and restarts and fixes
+            misheard words most reliably. Both are equally fast. Prices are what Anthropic charges your
+            API key; the lower figure applies when dictations come within 5 minutes of each other.</span>
+        </fieldset>
 
-      <label class="field">English spelling
-        <select id="english"></select>
-        <span class="help">Spelling only: words are respelled (color to colour), never swapped
-          for other words.</span>
-      </label>
+        <label class="field">English spelling
+          <select id="english"></select>
+          <span class="help">Spelling only: words are respelled (color to colour), never swapped
+            for other words.</span>
+        </label>
+      </div>
 
-      <label class="field">Your word list
-        <textarea id="words" spellcheck="false"></textarea>
-        <span class="help">Names, products and unusual words, written the way you want them to appear:
-          one per line, or separated by commas. Put the most important first: the speech recogniser
-          takes about the first 100, so everyday words only crowd them out and are skipped.
-          Lines starting with # are ignored. Saved to <span id="wordsfile"></span></span>
-      </label>
+      <div class="card group">
+        <div class="card-head" style="margin-bottom:0">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></span>
+          <div><h3>Vocabulary</h3><div class="sub">Your names and words, and phrases that expand</div></div>
+        </div>
+        <label class="field">Your word list
+          <textarea id="words" spellcheck="false"></textarea>
+          <span class="help">Names, products and unusual words, written the way you want them to appear:
+            one per line, or separated by commas. Put the most important first: the speech recogniser
+            takes about the first 100, so everyday words only crowd them out and are skipped.
+            Lines starting with # are ignored. Saved to <span id="wordsfile"></span></span>
+        </label>
 
-      <label class="field">Voice snippets
-        <textarea id="snippets" spellcheck="false" placeholder="my email address =&gt; name@example.com"></textarea>
-        <span class="help">One per line: <kbd>phrase =&gt; text</kbd>. Say the phrase and Dictate types the
-          text; <kbd>\n</kbd> starts a new line. Saved to <span id="snippetsfile"></span></span>
-      </label>
+        <label class="field">Voice snippets
+          <textarea id="snippets" spellcheck="false" placeholder="my email address =&gt; name@example.com"></textarea>
+          <span class="help">One per line: <kbd>phrase =&gt; text</kbd>. Say the phrase and Dictate types the
+            text; <kbd>\n</kbd> starts a new line. Saved to <span id="snippetsfile"></span></span>
+        </label>
+      </div>
 
-      <label class="field" style="display:flex; gap:8px; align-items:baseline; font-weight:600">
-        <input type="checkbox" id="autostart">
-        <span>Start with Windows
-          <span class="help" id="autostarthelp" style="display:block">Starts in the tray when you sign in, ready to dictate.</span>
-        </span>
-      </label>
-
-      <label class="field" style="display:flex; gap:8px; align-items:baseline; font-weight:600">
-        <input type="checkbox" id="micready">
-        <span>Keep the microphone ready
-          <span class="help" style="display:block">Dictation starts the instant you press the key, and
-            catches a word said right as you press it. The microphone stays open while Dictate runs, so
-            Windows shows its microphone icon in the taskbar. Until you press the key, Dictate keeps
-            only the last split second in memory, and never saves or sends it.</span>
-        </span>
-      </label>
+      <div class="card group">
+        <div class="card-head" style="margin-bottom:0">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></span>
+          <div><h3>Startup and microphone</h3><div class="sub">Be ready the moment you need it</div></div>
+        </div>
+        <label class="field toggle">
+          <input type="checkbox" id="autostart">
+          <span>Start with Windows
+            <span class="help" id="autostarthelp" style="display:block">Starts in the tray when you sign in, ready to dictate.</span>
+          </span>
+        </label>
+        <div class="divider"></div>
+        <label class="field toggle">
+          <input type="checkbox" id="micready">
+          <span>Keep the microphone ready
+            <span class="help" style="display:block">Dictation starts the instant you press the key, and
+              catches a word said right as you press it. The microphone stays open while Dictate runs, so
+              Windows shows its microphone icon in the taskbar. Until you press the key, Dictate keeps
+              only the last split second in memory, and never saves or sends it.</span>
+          </span>
+        </label>
+      </div>
 
       <div class="actions">
         <button type="submit" id="save">Save</button>
         <span id="msg" role="status"></span>
       </div>
     </form>
+    </div>
   </section>
+  </main>
+</div>
 
 <script>
   const $ = (id) => document.getElementById(id);
@@ -416,6 +741,38 @@
       $("save").disabled = false;
     }
   };
+</script>
+<script>
+  // Presentation only: mirror the app's state and hotkey into the graphics above. The
+  // script before this one is unchanged; this one only reads what it shows.
+  (() => {
+    const el = (id) => document.getElementById(id);
+    const msx = (s) => (s == null ? "-" : s < 1 ? Math.round(s * 1000) + " ms" : s.toFixed(2) + " s");
+    const { listen } = window.__TAURI__.event;
+    listen("status", (e) => {
+      document.body.dataset.state = (e.payload && e.payload.kind) || "";
+      if (e.payload && e.payload.kind === "listening") el("stats").hidden = true;
+    });
+    listen("result", (e) => {
+      const t = (e.payload && e.payload.timings) || {};
+      el("st-total").textContent = msx(t.release_to_text_s);
+      el("st-asr").textContent = msx(t.release_to_raw_s);
+      el("st-clean").textContent = msx(t.cleanup_s);
+      el("stats").hidden = t.release_to_text_s == null;
+    });
+    const span = (cls, text) => { const s = document.createElement("span"); s.className = cls; s.textContent = text; return s; };
+    function keycaps() {
+      // "Ctrl + Alt or Ctrl+Shift+Space": one group of keycaps per way to start, "or" between
+      const groups = el("hotkey").textContent.split(/\s+or\s+/i).map((g) => g.split("+").map((p) => p.trim()).filter(Boolean));
+      el("keycaps").replaceChildren(...groups.filter((g) => g.length).flatMap((g, gi) => {
+        const caps = g.flatMap((p, i) => (i ? [span("plus", "+"), span("cap", p)] : [span("cap", p)]));
+        const box = document.createElement("span"); box.className = "group"; box.append(...caps);
+        return gi ? [span("or", "or"), box] : [box];
+      }));
+    }
+    new MutationObserver(keycaps).observe(el("hotkey"), { childList: true, characterData: true, subtree: true });
+    keycaps();
+  })();
 </script>
 </body>
 </html>
