@@ -23,6 +23,9 @@ from . import win32 as W
 
 log = logging.getLogger(__name__)
 UI_DIR = Path(__file__).resolve().parent / "ui"
+# The window opens compact, about a quarter of a laptop screen wide; the page has a layout
+# for that size (and spreads out again if the window is made bigger).
+WINDOW_SIZE = (420, 500)
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".ico": "image/x-icon", ".png": "image/png", ".svg": "image/svg+xml", ".css": "text/css; charset=utf-8"}
 
@@ -162,12 +165,33 @@ class WebServer:
         edge = edge_path()
         if edge:
             self.profile_dir.mkdir(parents=True, exist_ok=True)
+            forget_window_size(self.profile_dir)
             W.AllowSetForegroundWindow(0xFFFFFFFF)  # ASFW_ANY: let the new window come to the front
             subprocess.Popen([edge, f"--app={url}", f"--user-data-dir={self.profile_dir}", "--no-first-run",
-                              "--no-default-browser-check", "--window-size=980,780", "--disable-sync",
+                              "--no-default-browser-check", "--window-size=%d,%d" % WINDOW_SIZE, "--disable-sync",
                               "--disable-extensions"], close_fds=True)
         else:
             os.startfile(url)  # noqa: S606 - no Edge: the default browser
+
+
+def forget_window_size(profile_dir: Path) -> bool:
+    """Edge remembers where an app window was and how big, and then ignores --window-size.
+    Forget it, so the window always opens at WINDOW_SIZE. Only called when the window is
+    not open; best effort (a profile Edge has never used has nothing to forget)."""
+    prefs = Path(profile_dir) / "Default" / "Preferences"
+    try:
+        data = json.loads(prefs.read_text(encoding="utf-8"))
+        browser = data.get("browser")
+        if not isinstance(browser, dict) or "app_window_placement" not in browser:
+            return False
+        del browser["app_window_placement"]
+        tmp = prefs.with_name("Preferences.dictate-tmp")
+        tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, prefs)
+        return True
+    except (OSError, ValueError) as e:
+        log.debug("could not reset the window size: %s", e)
+        return False
 
 
 def find_window():

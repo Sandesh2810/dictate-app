@@ -69,6 +69,20 @@ class WebServerTest(unittest.TestCase):
         self.assertEqual(self.post("/api/fail", {}, token=self.s.token), (200, {"ok": False, "error": "nope"}))
         self.assertEqual(self.post("/api/missing", {}, token=self.s.token)[1]["ok"], False)
 
+    def test_forget_window_size_keeps_other_preferences(self):
+        prof = Path(tempfile.mkdtemp())
+        self.assertFalse(web.forget_window_size(prof))            # nothing there yet
+        (prof / "Default").mkdir()
+        prefs = prof / "Default" / "Preferences"
+        prefs.write_text(json.dumps({"browser": {"app_window_placement": {"127": {"left": 1}}, "x": 2},
+                                     "other": {"y": 3}}), encoding="utf-8")
+        self.assertTrue(web.forget_window_size(prof))
+        self.assertEqual(json.loads(prefs.read_text(encoding="utf-8")), {"browser": {"x": 2}, "other": {"y": 3}})
+        self.assertFalse(web.forget_window_size(prof))            # already forgotten
+        prefs.write_text("{not json", encoding="utf-8")
+        self.assertFalse(web.forget_window_size(prof))            # a broken file is left alone
+        self.assertEqual(prefs.read_text(encoding="utf-8"), "{not json")
+
     def test_page_and_files(self):
         with urllib.request.urlopen(self.base + "/", timeout=5) as r:
             page = r.read().decode()
