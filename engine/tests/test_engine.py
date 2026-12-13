@@ -26,7 +26,9 @@ from dictation_engine import audio as A
 from dictation_engine import cli
 from dictation_engine.engine import DictationEngine, EngineConfig
 from dictation_engine.transport import KeepAlivePool, with_retries
-from dictation_eval.providers import GRAMMAR_PROMPT, ProviderError
+from dictation_eval.providers import (
+    GRAMMAR_PROMPT, ProviderError, RuleCleanup, keyterms, parse_terms, spellings,
+)
 
 from .test_providers_stub import Stub
 
@@ -59,6 +61,8 @@ class WSStub:
         self.auth.append(request.headers.get("Authorization"))
         if self.mode == "slow_open":
             await asyncio.sleep(0.3)
+        if self.mode == "reject_terms" and "keyterm=" in request.path:
+            return connection.respond(HTTPStatus.BAD_REQUEST, "keyterm limit exceeded\n")
         if self.mode == "reject" or request.headers.get("Authorization") != "Token test-dg":
             return connection.respond(HTTPStatus.UNAUTHORIZED, "invalid credentials\n")
         return None
@@ -176,6 +180,31 @@ class StreamingPathTests(EngineCase):
         self.assertEqual(body["thinking"], {"type": "disabled"})
         for k in ("release_to_raw_s", "cleanup_s", "release_to_text_s", "connect_s"):
             self.assertIn(k, r.timings)
+
+    async def test_refused_word_list_still_streams(self):
+        async with WSStub(mode="reject_terms") as ws:
+            r = await self.engine(ws.url, terms=["Kubernetes"]).transcribe_pcm(SPEECH)
+        self.assertEqual(r.asr_path, "deepgram-stream")
+        self.assertEqual(r.raw, "so I was thinking we should meet on Thursday")
+        self.assertEqual(len(ws.paths), 2)
+        self.assertNotIn("keyterm", ws.query())
+        self.assertIn("Deepgram refused the word list; dictated without it", r.notes)
+        self.assertEqual(self.calls("/v1/listen"), [])    # no slow batch fallback
+
+    async def test_huge_word_list_stays_within_deepgram_and_prompt_limits(self):
+        names = [f"Brand{i}x" for i in range(4000)]
+        async with WSStub() as ws:
+            r = await self.engine(ws.url, terms=names).transcribe_pcm(SPEECH)
+        self.assertEqual(r.asr_path, "deepgram-stream")
+        sent = ws.query()["keyterm"]
+        self.assertLessEqual(len(sent), 100)
+        self.assertEqual(sent, names[:len(sent)])         # earlier lines win
+        body = json.loads(self.calls("/v1/messages")[-1]["body"])
+        user = body["messages"][-1]["content"]
+        user = user if isinstance(user, str) else "".join(b.get("text", "") for b in user)
+        spell = user.split("Preferred spellings: ", 1)[1].split("\n", 1)[0]
+        self.assertLessEqual(len(spell), 1500)
+        self.assertTrue(spell.startswith("Brand0x, Brand1x"))
 
     async def test_audio_spoken_before_the_socket_opens_is_kept(self):
         async with WSStub(mode="slow_open") as ws:
@@ -459,6 +488,41 @@ class WordListTests(unittest.TestCase):
     @unittest.skipUnless(cli.DEFAULT_WORDS.exists(), "personal word list is not in the app repo")
     def test_shipped_word_list_parses(self):
         self.assertTrue(cli._terms_file(str(cli.DEFAULT_WORDS)))
+
+
+class WordListParsingTests(unittest.TestCase):
+    def test_commas_semicolons_duplicates_and_comments(self):
+        text = "# my names\nRxivo, AlterMe; ScreenMyGene\n rxivo \nUltimate Feel Great\n\n"
+        self.assertEqual(parse_terms(text), ["Rxivo", "AlterMe", "ScreenMyGene", "Ultimate Feel Great"])
+
+    def test_everyday_words_and_pasted_sentences_are_dropped(self):
+        text = "the, with, that, not, from, was\nKubernetes\n" + "word " * 30 + "\n" + "x" * 80
+        self.assertEqual(parse_terms(text), ["Kubernetes"])
+
+    def test_keyterms_respect_deepgram_limits(self):
+        many = [f"Name{i}" for i in range(500)]
+        got = keyterms(many)
+        self.assertLessEqual(len(got), 100)
+        self.assertLessEqual(sum(max(len(t.split()), -(-len(t) // 3)) for t in got), 450)
+        self.assertEqual(got, many[:len(got)])
+        long_phrases = ["Alpha Beta Gamma Delta Epsilon"] * 1 + ["Zed"]
+        self.assertEqual(keyterms(long_phrases), long_phrases)
+
+    def test_spellings_are_capped(self):
+        out = spellings([f"Term{i}" for i in range(2000)], max_chars=100)
+        self.assertLessEqual(len(out), 100)
+        self.assertTrue(out.startswith("Term0, Term1"))
+
+    def test_rules_apply_casing_only_from_cased_terms(self):
+        rules = RuleCleanup()
+        terms = parse_terms("iPhone, Rxivo\nhouse\n" + ", ".join(f"Co{i}Name" for i in range(3000)))
+        t0 = time.perf_counter()
+        out = rules.clean("House rules: my iphone runs rxivo and co7name", terms).text
+        self.assertEqual(out, "House rules: my iPhone runs Rxivo and Co7Name.")
+        self.assertLess(time.perf_counter() - t0, 1.0)
+        t0 = time.perf_counter()
+        rules.clean("again with the same list", terms)
+        self.assertLess(time.perf_counter() - t0, 0.05)   # the pattern is built once
 
 
 class AudioTests(unittest.TestCase):

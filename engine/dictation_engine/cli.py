@@ -16,6 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 from dictation_eval import metrics as M
+from dictation_eval.providers import parse_terms
 from dictation_eval.runner import _fmt, load_dotenv
 from dictation_eval.samples import load_samples
 
@@ -31,8 +32,7 @@ DEFAULT_WORDS = Path(__file__).resolve().parent.parent / "my_words.txt"
 def _terms_file(path: str | None) -> list[str]:
     if not path:
         return []
-    return [ln.strip() for ln in Path(path).read_text(encoding="utf-8-sig").splitlines()
-            if ln.strip() and not ln.lstrip().startswith("#")]
+    return parse_terms(Path(path).read_text(encoding="utf-8-sig"))
 
 
 def _word_list(args) -> list[str]:

@@ -9,6 +9,7 @@ See README, section "What the latency numbers mean".
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -119,6 +120,80 @@ def _base(env: str, default: str) -> str:
     return os.environ.get(env, default).rstrip("/")
 
 
+# ---------------------------------------------------------------- personal word list
+# Words that never need a dictionary entry: the speech recogniser and the AI already
+# spell them, and as Deepgram keyterms they would crowd out the names that matter.
+_EVERYDAY = frozenset("""
+a about above after again against all also am an and any are as at be because been before
+being below between both but by can could did do does doing down during each few for from
+further had has have having he her here hers herself him himself his how i if in into is it
+its itself just me more most my myself no nor not now of off on once only or other our ours
+ourselves out over own same she should so some such than that the their theirs them
+themselves then there these they this those through to too under until up very was we were
+what when where which while who whom why will with would you your yours yourself yourselves
+yes ok okay oh um uh like get got go going know think make want see say said one two three
+new good well back way even still much many thing things time really right let us
+""".split())
+TERM_MAX_CHARS = 60     # a longer "term" is a pasted sentence or list, not a name
+TERM_MAX_WORDS = 5
+KEYTERM_MAX = 100       # Deepgram: at most 100 keyterms ...
+KEYTERM_TOKENS = 450    # ... and 500 tokens across all of them; keep a margin
+SPELLINGS_MAX_CHARS = 1500  # what the cleanup prompt carries, so it stays fast
+
+
+def parse_terms(text: str) -> list[str]:
+    """Read a word list as people write it: one term per line, or several on a line
+    separated by commas or semicolons; lines starting with # are comments. Drops
+    duplicates (ignoring case), everyday words, and entries too long to be a name, so a
+    pasted list can never break speech recognition or slow the cleanup down."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        for part in re.split(r"[,;\t]", line):
+            t = " ".join(part.split()).strip(" .\"'")
+            if not t or len(t) > TERM_MAX_CHARS or len(t.split()) > TERM_MAX_WORDS:
+                continue
+            k = t.lower()
+            if k in seen or k in _EVERYDAY:
+                continue
+            seen.add(k)
+            out.append(t)
+    return out
+
+
+def _token_estimate(term: str) -> int:
+    """Conservative: about one token per three characters, at least one per word."""
+    return max(len(term.split()), -(-len(term) // 3))
+
+
+def keyterms(terms) -> list[str]:
+    """The terms Deepgram can take, in the order given (earlier lines win)."""
+    out: list[str] = []
+    used = 0
+    for t in terms or []:
+        if len(out) >= KEYTERM_MAX:
+            break
+        cost = _token_estimate(t)
+        if used + cost > KEYTERM_TOKENS:
+            continue
+        out.append(t)
+        used += cost
+    return out
+
+
+def spellings(terms, max_chars: int = SPELLINGS_MAX_CHARS) -> str:
+    """Comma-separated terms for the cleanup prompt, cut to max_chars."""
+    out = ""
+    for t in terms or []:
+        add = (", " if out else "") + t
+        if len(out) + len(add) > max_chars:
+            break
+        out += add
+    return out
+
+
 def _terms_prompt(terms: list[str], max_chars: int = 600) -> str:
     """Groq limits the transcription prompt to 224 tokens; stay well under it."""
     out = "Vocabulary: "
@@ -175,8 +250,8 @@ class DeepgramASR:
         ]
         if self.language:
             params.append(("language", self.language))
-        # Deepgram accepts at most 100 keyterms; repeat the parameter once per term.
-        for t in (terms or [])[:100]:
+        # Repeat the parameter once per term, within Deepgram's keyterm limits.
+        for t in keyterms(terms):
             params.append(("keyterm", t))
         url = _base("DEEPGRAM_BASE_URL", "https://api.deepgram.com") + "/v1/listen?" \
             + urllib.parse.urlencode(params)
@@ -425,6 +500,18 @@ class NoCleanup:
 _FILLERS = {"um", "uh", "er", "erm", "ah", "hmm", "uhm", "mm"}
 
 
+@functools.lru_cache(maxsize=4)
+def _casing(terms: tuple) -> tuple:
+    """One regex for every term whose capitals matter (e.g. 'iPhone', 'Rxivo'), built once
+    per word list: a long list costs one pass, not one compiled pattern per term."""
+    cased = sorted({t for t in terms if t != t.lower()}, key=len, reverse=True)
+    if not cased:
+        return None, {}
+    pattern = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, cased)) + r")(?!\w)",
+                         re.IGNORECASE)
+    return pattern, {t.lower(): t for t in cased}
+
+
 class RuleCleanup:
     """Deterministic first pass: fillers, stutters, 'i' -> 'I', dictionary, sentence case."""
     name = "rules"
@@ -434,8 +521,9 @@ class RuleCleanup:
         words = [w for w in text.split() if re.sub(r"\W", "", w.lower()) not in _FILLERS]
         s = drop_repeats(" ".join(words))
         s = re.sub(r"\bi\b", "I", s)
-        for t in terms or []:
-            s = re.sub(r"(?<!\w)" + re.escape(t) + r"(?!\w)", t, s, flags=re.IGNORECASE)
+        pattern, canon = _casing(tuple(terms or ()))
+        if pattern is not None:
+            s = pattern.sub(lambda m: canon.get(m.group(0).lower(), m.group(0)), s)
         if s:
             s = s[0].upper() + s[1:]
             if s[-1] not in ".?!":
@@ -470,7 +558,7 @@ class _LLMCleanup:
     def _user_message(self, text: str, terms, app) -> str:
         extra = ""
         if terms:
-            extra += "Preferred spellings: " + ", ".join(terms) + "\n"
+            extra += "Preferred spellings: " + spellings(terms) + "\n"
         if app:
             extra += f"Target app: {app}\n"
         return f"{extra}<transcript>{text}</transcript>"

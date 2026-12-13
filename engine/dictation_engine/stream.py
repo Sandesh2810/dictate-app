@@ -19,9 +19,11 @@ import os
 import time
 import urllib.parse
 
+from dictation_eval.providers import keyterms
+
 try:
     from websockets.asyncio.client import connect as ws_connect
-    from websockets.exceptions import ConnectionClosed, ConnectionClosedOK
+    from websockets.exceptions import ConnectionClosed, ConnectionClosedOK, InvalidStatus
     HAVE_WEBSOCKETS = True
 except ImportError:  # the engine then uses batch transcription only
     HAVE_WEBSOCKETS = False
@@ -43,7 +45,7 @@ def deepgram_ws_url(sample_rate: int, terms=None, model=None, language=None,
         params.append(("language", language))
     if dictation:
         params.append(("dictation", "true"))  # spoken "comma", "new line" etc.
-    for t in (terms or [])[:100]:  # Deepgram accepts at most 100 keyterms
+    for t in keyterms(terms):  # within Deepgram's keyterm limits
         params.append(("keyterm", t))
     return f"{base}/v1/listen?{urllib.parse.urlencode(params)}"
 
@@ -54,6 +56,9 @@ class DeepgramStream:
         if not HAVE_WEBSOCKETS:
             raise StreamError("the 'websockets' package is not installed")
         self.url = deepgram_ws_url(sample_rate, terms, model, language, dictation)
+        # The same request without keyterms, for the one case where Deepgram refuses them.
+        self.url_plain = deepgram_ws_url(sample_rate, None, model, language, dictation)
+        self.dropped_terms = False
         self.connect_timeout = connect_timeout
         self.on_interim = on_interim
         self.finals: list[str] = []
@@ -105,9 +110,18 @@ class DeepgramStream:
             key = os.environ.get("DEEPGRAM_API_KEY")
             if not key:
                 raise StreamError("DEEPGRAM_API_KEY is not set")
-            async with ws_connect(self.url, additional_headers={"Authorization": f"Token {key}"},
-                                  open_timeout=self.connect_timeout, close_timeout=1.0,
-                                  max_size=2 ** 22) as ws:
+            try:
+                ws_cm = await self._open(self.url, key)
+            except InvalidStatus as e:
+                # HTTP 400 at the handshake means Deepgram refused a parameter; the only
+                # one that comes from the user is the word list. Dictate without it rather
+                # than lose the fast live path for every dictation.
+                status = getattr(getattr(e, "response", None), "status_code", None)
+                if status != 400 or self.url_plain == self.url:
+                    raise
+                self.dropped_terms = True
+                ws_cm = await self._open(self.url_plain, key)
+            async with ws_cm as ws:
                 self.connected_s = time.perf_counter() - self._t0
                 receiver = asyncio.create_task(self._receive(ws))
                 getter = None
@@ -141,6 +155,13 @@ class DeepgramStream:
             self.error = self.error or f"{type(e).__name__}: {e}"
         finally:
             self._done.set()
+
+    async def _open(self, url: str, key: str):
+        """Connect (the handshake errors surface here) and return the open connection,
+        ready for 'async with'."""
+        return await ws_connect(url, additional_headers={"Authorization": f"Token {key}"},
+                                open_timeout=self.connect_timeout, close_timeout=1.0,
+                                max_size=2 ** 22)
 
     async def _receive(self, ws) -> None:
         try:

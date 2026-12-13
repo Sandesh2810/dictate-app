@@ -172,6 +172,8 @@ class Session:
             partial = self.stream.text_with_interim()
             if self.stream.connected_s is not None:
                 timings["connect_s"] = round(self.stream.connected_s, 3)
+            if self.stream.dropped_terms:
+                self.notes.append("Deepgram refused the word list; dictated without it")
             if self.stream.error is None and (text or timings["audio_s"] < 1.0):
                 raw, path = text, "deepgram-stream"
             else:

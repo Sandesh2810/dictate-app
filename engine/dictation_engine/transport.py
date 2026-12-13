@@ -15,6 +15,7 @@ import urllib.parse
 
 from dictation_eval.providers import (
     USER_AGENT, ProviderError, _base, _key, _terms_prompt, build_multipart, http_post,
+    keyterms,
 )
 
 from .audio import wav_bytes
@@ -131,7 +132,7 @@ def deepgram_batch(pcm: bytes, sample_rate: int, terms=None, model=None, languag
               ("smart_format", "true"), ("punctuate", "true")]
     if language:
         params.append(("language", language))
-    for t in (terms or [])[:100]:
+    for t in keyterms(terms):
         params.append(("keyterm", t))
     url = _base("DEEPGRAM_BASE_URL", "https://api.deepgram.com") + "/v1/listen?" \
         + urllib.parse.urlencode(params)
