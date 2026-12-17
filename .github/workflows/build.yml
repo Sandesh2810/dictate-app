@@ -5,6 +5,11 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish this build as release v<app version> (creates the tag)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # create the GitHub release for v* tags
@@ -43,12 +48,18 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
-      # Pushing a tag such as v0.2.0 publishes the zip as a GitHub release.
+      # Pushing a tag such as v0.2.0, or running the workflow by hand with "publish" ticked
+      # (the tag is then made from the app's version), publishes the zip as a GitHub release.
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == true
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $tag = "${{ github.ref_name }}"
+          if (-not $tag.StartsWith("v")) {
+            $v = (Select-String -Path app\dictate\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+            $tag = "v$v"
+          }
           $notes = "Unzip, then double-click Dictate.exe. Runs on python.org's signed Python, so Smart App Control allows it. See README.txt inside."
-          gh release create "${{ github.ref_name }}" (Get-ChildItem dist/*.zip).FullName --title "Dictate ${{ github.ref_name }}" --notes $notes
+          gh release create $tag (Get-ChildItem dist/*.zip).FullName --title "Dictate $tag" --notes $notes --target "${{ github.sha }}"
