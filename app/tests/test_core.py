@@ -386,6 +386,36 @@ class EnglishSettingTest(unittest.TestCase):
             self.assertEqual(cfg.load(p)[0].english, "en-IN")
 
 
+class RecognitionSettingTest(unittest.TestCase):
+    def test_engine_args(self):
+        self.assertEqual(cfg.Settings(accent="en-IN", recognizer="medical").engine_args(),
+                         ["--style", "grammar", "--model", "claude-sonnet-5-5",
+                          "--language", "en-IN", "--asr-model", "nova-3-medical"])
+        # the accent and model apply with the rule-based cleanup too
+        self.assertEqual(cfg.Settings(style="rules", accent="en-GB").engine_args(),
+                         ["--cleanup", "rules", "--language", "en-GB"])
+        self.assertNotIn("--language", cfg.Settings().engine_args())
+        self.assertNotIn("--asr-model", cfg.Settings().engine_args())
+        for bad in (dict(accent="xx-XX"), dict(recognizer="psychic")):
+            with self.assertRaises(ValueError):
+                cfg.Settings(**bad).validate()
+
+    def test_saved_and_loaded(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "settings.json"
+            cfg.save(p, cfg.Settings(accent="en-IN", recognizer="medical"))
+            got = cfg.load(p)[0]
+            self.assertEqual((got.accent, got.recognizer), ("en-IN", "medical"))
+
+    def test_older_settings_file_gets_the_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "settings.json"
+            p.write_text('{"key": "ctrlalt", "style": "grammar", "english": "en-IN"}', encoding="utf-8")
+            got, warn = cfg.load(p)
+            self.assertIsNone(warn)
+            self.assertEqual((got.accent, got.recognizer), ("", "general"))
+
+
 class SnippetsTest(unittest.TestCase):
     from dictate import snippets as sn
     S = sn.parse("# comment\nmy email address => alex@example.com\n"

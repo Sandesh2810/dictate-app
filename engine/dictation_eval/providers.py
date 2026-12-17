@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -22,6 +23,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import spoken, vocab
 from .samples import Sample
 
 
@@ -338,6 +340,16 @@ SYSTEM_PROMPT = (
     "- When the speaker corrects themselves (\"no wait\", \"I mean\", \"actually make that\"), "
     "keep only the corrected version.\n"
     "- Add punctuation and capitalisation; fix the casing of proper nouns.\n"
+    "- Spoken punctuation: when the speaker says a mark's name as an instruction (\"period\", "
+    "\"full stop\", \"comma\", \"colon\", \"semicolon\", \"dash\", \"hyphen\", "
+    "\"question mark\", \"exclamation mark\", \"new line\", \"open/close quote\", "
+    "\"inverted commas\", \"open/close bracket\"), write the mark instead of the word. Keep the "
+    "word when it is part of the sentence (\"the trial period\", \"colon cancer\", \"put a comma "
+    "here\", \"a dash of salt\").\n"
+    "- Most spoken punctuation has already been turned into marks. If the user message says the "
+    "speaker dictated punctuation, keep every quotation mark, bracket and line break exactly "
+    "where it is, and keep the punctuation that is in the text; only add what is clearly "
+    "missing.\n"
     "- Format a spoken list as a list only when it is clearly a list.\n"
     "- Never add, drop or reword content words. Never drop negations (not, never, no, n't).\n"
     "- Keep linking words (although, but, so, because, though, however) even when you split "
@@ -366,7 +378,11 @@ GRAMMAR_PROMPT = SYSTEM_PROMPT.replace(
     "fragment (\"heading out, back in ten\"), and keep slang and words such as gonna or wanna.\n"
     "- Fix a word the speech recognizer clearly misheard when the sentence makes the intended "
     "word certain: sound-alikes (their/they're, except/accept, sails/sales, should of/should "
-    "have) and a preferred spelling heard slightly wrong. If you are not sure, keep the word.\n"
+    "have) and a preferred spelling heard slightly wrong. The speaker may have an accent the "
+    "recognizer handles poorly, so a word that makes no sense in the sentence is often a "
+    "similar-sounding word that does. If you are not sure, keep the word.\n"
+    "- When the user message lists possible word-list terms (what was heard, then the term), "
+    "use the term only where the sentence makes it fit; otherwise keep what was heard.\n"
     "- Do not otherwise add, drop or reword content words.",
 )
 assert GRAMMAR_PROMPT != SYSTEM_PROMPT
@@ -386,6 +402,10 @@ _EXAMPLES_COMMON = [
     ("I won't I won't be able to join the the standup tomorrow",
      "I won't be able to join the standup tomorrow."),
     ("what time does the store close", "What time does the store close?"),
+    ("the trial period ends Monday period please confirm the colon cancer numbers",
+     "The trial period ends Monday. Please confirm the colon cancer numbers."),
+    ("agenda colon budget comma hiring and the launch date dash all due Friday",
+     "Agenda: budget, hiring and the launch date - all due Friday."),
 ]
 _EXAMPLES_GRAMMAR = [
     ("there going to send the quote later and me and her will review it",
@@ -445,9 +465,16 @@ _HESITATIONS = {"um", "uh", "erm", "uhm", "umm", "uhh"}
 def prepare(text: str) -> str:
     """The safe, mechanical part of the cleanup, done in code before the model sees the text:
     hesitation sounds out, then accidental repeats (which the hesitations often split:
-    "the uh the")."""
+    "the uh the"), then spoken punctuation ("comma", "full stop", "new line", quotes)."""
+    return prepare_full(text)[0]
+
+
+def prepare_full(text: str) -> tuple[str, "spoken.SpokenResult"]:
+    """prepare(), plus what the spoken-punctuation step found (to tell the AI and to check
+    its answer kept the dictated quotes, brackets and line breaks)."""
     words = [w for w in text.split() if _word(w) not in _HESITATIONS]
-    return drop_repeats(" ".join(words))
+    sp = spoken.apply(drop_repeats(" ".join(words)))
+    return sp.text, sp
 
 
 def drop_repeats(text: str, max_phrase: int = 6) -> str:
@@ -480,10 +507,15 @@ def drop_repeats(text: str, max_phrase: int = 6) -> str:
     return " ".join(out)
 
 
-def guard_ok(raw: str, out: str) -> bool:
-    """Reject empty output, or output whose length is wildly different from the input."""
+def guard_ok(raw: str, out: str, dictated: dict | None = None) -> bool:
+    """Reject empty output, output whose length is wildly different from the input, and output
+    that lost or moved quotes, brackets or line breaks the speaker dictated."""
     if not out.strip():
         return False
+    if dictated:
+        want, got = spoken.structural(raw), spoken.structural(out)
+        if any(want[m] != got[m] for m in dictated if m in want):
+            return False
     rw, ow = len(raw.split()), len(out.split())
     if rw and not (0.4 <= ow / rw <= 1.5):
         return False
@@ -513,21 +545,28 @@ def _casing(terms: tuple) -> tuple:
 
 
 class RuleCleanup:
-    """Deterministic first pass: fillers, stutters, 'i' -> 'I', dictionary, sentence case."""
+    """Deterministic first pass: fillers, stutters, spoken punctuation, 'i' -> 'I', dictionary,
+    sentence case."""
     name = "rules"
+
+    def __init__(self, spoken_punctuation: bool = True):
+        self.spoken = spoken_punctuation
 
     def clean(self, text: str, terms=None, app=None) -> CleanupResult:
         t0 = time.perf_counter()
         words = [w for w in text.split() if re.sub(r"\W", "", w.lower()) not in _FILLERS]
-        s = drop_repeats(" ".join(words))
+        s = spoken.apply(drop_repeats(" ".join(words))).text if self.spoken else \
+            drop_repeats(" ".join(words))
         s = re.sub(r"\bi\b", "I", s)
         pattern, canon = _casing(tuple(terms or ()))
         if pattern is not None:
             s = pattern.sub(lambda m: canon.get(m.group(0).lower(), m.group(0)), s)
         if s:
             s = s[0].upper() + s[1:]
-            if s[-1] not in ".?!":
-                s += "."
+            body = s.rstrip("\n")
+            end = body.rstrip("\"')")  # a closing quote or bracket: look at what is inside
+            if body and end[-1:] not in (".", "?", "!", ":", ";"):
+                s = body + "." + s[len(body):]
         return CleanupResult(s, time.perf_counter() - t0)
 
 
@@ -543,6 +582,7 @@ class _LLMCleanup:
         self.system = STYLES[style] + english_rule(english)
         self.examples = EXAMPLES[style]
         self._post = http_post  # swappable transport (the engine uses a keep-alive client)
+        self._ctx = threading.local()  # notes for the request being built on this thread
 
     def _call(self, text: str, terms, app) -> tuple[str, dict]:
         raise NotImplementedError
@@ -557,19 +597,29 @@ class _LLMCleanup:
 
     def _user_message(self, text: str, terms, app) -> str:
         extra = ""
+        found = vocab.hints(text, terms) if terms else []
         if terms:
             extra += "Preferred spellings: " + spellings(terms) + "\n"
+        if found:
+            extra += "Possible word-list terms (heard -> term): " + "; ".join(
+                f"{h} -> {t}" for h, t in found) + "\n"
+        if getattr(self._ctx, "dictated", False):
+            extra += "The speaker dictated punctuation out loud.\n"
         if app:
             extra += f"Target app: {app}\n"
         return f"{extra}<transcript>{text}</transcript>"
 
     def clean(self, text: str, terms=None, app=None) -> CleanupResult:
         t0 = time.perf_counter()
-        text = prepare(text)
-        out, meta = self._call(text, terms, app)
+        text, sp = prepare_full(text)
+        self._ctx.dictated = sp.changed
+        try:
+            out, meta = self._call(text, terms, app)
+        finally:
+            self._ctx.dictated = False
         dt = time.perf_counter() - t0
         out = out.strip()
-        if self.guard and not guard_ok(text, out):
+        if self.guard and not guard_ok(text, out, sp.marks):
             return CleanupResult(text, dt, fell_back=True, meta={**meta, "rejected": out[:200]})
         return CleanupResult(out, dt, False, meta)
 

@@ -338,6 +338,8 @@ class App:
             "styles": [{"id": i, "label": label} for i, label in cfg.STYLES],
             "models": [{"id": i, "label": label} for i, label, _ in cfg.MODELS],
             "englishes": [{"id": i, "label": label} for i, label in cfg.ENGLISH],
+            "accents": [{"id": i, "label": label} for i, label in cfg.ACCENTS],
+            "recognizers": [{"id": i, "label": label} for i, label, _ in cfg.RECOGNIZERS],
             "snippets": snippets.read(self.data_dir),
             "snippets_file": str(snippets.path(self.data_dir)),
             "settings_file": str(self.settings_path),
@@ -393,6 +395,8 @@ class App:
                            style=str(settings.get("style", "")),
                            model=str(settings.get("model") or "best"),
                            english=str(settings.get("english") or ""),
+                           accent=str(settings.get("accent") or ""),
+                           recognizer=str(settings.get("recognizer") or "general"),
                            mic_ready=settings.get("mic_ready") is True)
         new.validate()
         if snippet_text is not None and snippets.problems(snippet_text):
@@ -418,7 +422,8 @@ class App:
         self.apply_keys(new)
         self.apply_mic(new)
         if (words_changed or new.style != old.style or new.model != old.model
-                or new.english != old.english):
+                or new.english != old.english or new.accent != old.accent
+                or new.recognizer != old.recognizer):
             # the engine reads the style, model and word list when it starts: restart it now
             self.engine.args = self.engine_args(new)
             self.engine.shutdown()

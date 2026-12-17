@@ -63,6 +63,9 @@ class WSStub:
             await asyncio.sleep(0.3)
         if self.mode == "reject_terms" and "keyterm=" in request.path:
             return connection.respond(HTTPStatus.BAD_REQUEST, "keyterm limit exceeded\n")
+        if self.mode == "reject_language" and ("language=" in request.path
+                                               or "nova-3-medical" in request.path):
+            return connection.respond(HTTPStatus.BAD_REQUEST, "language not supported\n")
         if self.mode == "reject" or request.headers.get("Authorization") != "Token test-dg":
             return connection.respond(HTTPStatus.UNAUTHORIZED, "invalid credentials\n")
         return None
@@ -126,6 +129,7 @@ class EngineCase(unittest.IsolatedAsyncioTestCase):
         kw.setdefault("save_failed_dir", str(self.dir / "failed"))
         kw.setdefault("connect_timeout_s", 1.0)
         kw.setdefault("finalize_timeout_s", 1.0)
+        kw.setdefault("cleanup_budget_per_word_s", 0.0)  # the budget tests time a fixed budget
         return DictationEngine(EngineConfig(**kw))
 
     def calls(self, prefix):
@@ -190,6 +194,25 @@ class StreamingPathTests(EngineCase):
         self.assertNotIn("keyterm", ws.query())
         self.assertIn("Deepgram refused the word list; dictated without it", r.notes)
         self.assertEqual(self.calls("/v1/listen"), [])    # no slow batch fallback
+
+    async def test_accent_and_model_are_sent(self):
+        async with WSStub() as ws:
+            r = await self.engine(ws.url, language="en-IN", asr_model="nova-3-medical",
+                                  terms=["Kubernetes"]).transcribe_pcm(SPEECH)
+        q = ws.query()
+        self.assertEqual(q["language"], ["en-IN"])
+        self.assertEqual(q["model"], ["nova-3-medical"])
+        self.assertEqual(r.asr_path, "deepgram-stream")
+
+    async def test_refused_accent_falls_back_to_the_default_model(self):
+        async with WSStub(mode="reject_language") as ws:
+            r = await self.engine(ws.url, language="en-IN", asr_model="nova-3-medical",
+                                  terms=["Kubernetes"]).transcribe_pcm(SPEECH)
+        self.assertEqual(r.asr_path, "deepgram-stream")
+        self.assertEqual(len(ws.paths), 3)  # with the word list, without it, then the default
+        self.assertNotIn("language", ws.query())
+        self.assertEqual(ws.query()["model"], ["nova-3"])
+        self.assertIn("Deepgram refused the chosen accent or model; used its default", r.notes)
 
     async def test_huge_word_list_stays_within_deepgram_and_prompt_limits(self):
         names = [f"Brand{i}x" for i in range(4000)]

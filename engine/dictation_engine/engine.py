@@ -43,7 +43,10 @@ class EngineConfig:
     style: str = "grammar"                           # grammar | light
     english: str | None = None                       # spelling: en-US, en-GB, en-IN, en-AU, en-CA
     llm_model: str | None = None
-    cleanup_budget_s: float = 1.5
+    cleanup_budget_s: float = 1.5                    # budget for a short dictation ...
+    cleanup_budget_per_word_s: float = 0.02          # ... plus this per word: the AI writes the
+    cleanup_budget_max_s: float = 6.0                # whole text back, so long ones take longer
+    spoken_punctuation: bool = True                  # "comma", "full stop", "new line", quotes
     llm_retries: int = 1                             # retry a rejected/transient LLM answer
     llm_retry_min_s: float = 0.4                     # ...only if this much budget is left
     connect_timeout_s: float = 3.0
@@ -73,11 +76,11 @@ class DictationEngine:
     def __init__(self, cfg: EngineConfig | None = None):
         self.cfg = cfg or EngineConfig()
         self.pool = KeepAlivePool()
-        self.rules = RuleCleanup()
+        self.rules = RuleCleanup(spoken_punctuation=self.cfg.spoken_punctuation)
         self.cleaner = None
         self._cleaner_base = None
         c = self.cfg
-        llm_timeout = c.cleanup_budget_s + 2.0
+        llm_timeout = max(c.cleanup_budget_s, c.cleanup_budget_max_s) + 2.0
         if c.cleanup == "anthropic":
             self.cleaner = AnthropicCleanup(c.llm_model, style=c.style, english=c.english,
                                             timeout=llm_timeout)
@@ -90,6 +93,14 @@ class DictationEngine:
             raise ProviderError(f"unknown cleanup '{c.cleanup}'")
         if self.cleaner is not None:
             self.cleaner._post = self.pool.post  # keep-alive transport
+
+    def budget_s(self, words: int) -> float:
+        """Time allowed for the AI cleanup of a dictation of this many words. A fixed 1.5 s
+        made every long dictation (about 60 words and up) miss the budget and fall back to
+        the rule-based cleanup, which cannot fix grammar."""
+        c = self.cfg
+        return max(c.cleanup_budget_s,
+                   min(c.cleanup_budget_max_s, c.cleanup_budget_s + c.cleanup_budget_per_word_s * words))
 
     def start(self, on_interim=None) -> "Session":
         """Call on key-down, inside a running event loop."""
@@ -174,6 +185,8 @@ class Session:
                 timings["connect_s"] = round(self.stream.connected_s, 3)
             if self.stream.dropped_terms:
                 self.notes.append("Deepgram refused the word list; dictated without it")
+            if getattr(self.stream, "used_basic", False):
+                self.notes.append("Deepgram refused the chosen accent or model; used its default")
             if self.stream.error is None and (text or timings["audio_s"] < 1.0):
                 raw, path = text, "deepgram-stream"
             else:
@@ -186,11 +199,16 @@ class Session:
                 if fn is None:
                     self.notes.append(f"{name}: unknown fallback")
                     continue
+                # Deepgram takes the chosen model and accent; Whisper (Groq) takes its own model
+                # and only the language part of the accent ("en-IN" -> "en").
+                model = c.asr_model if name == "deepgram" else None
+                lang = c.language if name == "deepgram" else (c.language or "")[:2] or None
                 try:
                     raw = await asyncio.to_thread(
                         with_retries,
-                        lambda fn=fn: fn(pcm, c.sample_rate, c.terms, None, c.language,
-                                         max(1.0, deadline - time.perf_counter())),
+                        lambda fn=fn, model=model, lang=lang: fn(
+                            pcm, c.sample_rate, c.terms, model, lang,
+                            max(1.0, deadline - time.perf_counter())),
                         c.retries, 0.25, deadline)
                     path = f"{name}-batch"
                     break
@@ -230,18 +248,19 @@ class Session:
             return rules, "rules (short)"
         # One budget covers every attempt. A rejected answer or a transient error gets
         # another try only while enough of the budget is left for a call to finish.
-        deadline = time.perf_counter() + c.cleanup_budget_s
+        budget = eng.budget_s(len(raw.split()))
+        deadline = time.perf_counter() + budget
         fail_path = "rules (LLM error)"
         for attempt in range(c.llm_retries + 1):
             left = deadline - time.perf_counter()
             if attempt and left < c.llm_retry_min_s:
-                self.notes.append(f"no time left in the {c.cleanup_budget_s:.1f}s budget to retry the LLM")
+                self.notes.append(f"no time left in the {budget:.1f}s budget to retry the LLM")
                 break
             try:
                 res = await asyncio.wait_for(
                     asyncio.to_thread(eng.cleaner.clean, raw, c.terms or None, c.app), left)
             except TimeoutError:
-                self.notes.append(f"LLM cleanup over its {c.cleanup_budget_s:.1f}s budget")
+                self.notes.append(f"LLM cleanup over its {budget:.1f}s budget")
                 return rules, "rules (LLM over budget)"
             except Exception as e:
                 self.notes.append(f"LLM cleanup failed: {e}"[:300])

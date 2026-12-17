@@ -37,6 +37,24 @@ ENGLISH = [
 ]
 
 
+# How you speak, for the speech recogniser ("" lets Deepgram's general English model decide).
+# A matching accent model recognises names, numbers and everyday words noticeably better.
+ACCENTS = [
+    ("", "General English (any accent)"),
+    ("en-IN", "Indian English"),
+    ("en-GB", "British English"),
+    ("en-US", "American English"),
+    ("en-AU", "Australian English"),
+    ("en-NZ", "New Zealand English"),
+]
+
+# The speech recognition model. "medical" knows drug, gene, test and anatomy names far better.
+RECOGNIZERS = [
+    ("general", "General (Deepgram Nova-3)", "nova-3"),
+    ("medical", "Medical and lab vocabulary (Deepgram Nova-3 Medical)", "nova-3-medical"),
+]
+
+
 def data_dir() -> Path:
     override = os.environ.get("DICTATE_DATA_DIR")
     if override:
@@ -53,6 +71,8 @@ class Settings:
     mic_ready: bool = False              # keep the microphone open for an instant start
     model: str = "best"                  # from MODELS
     english: str = ""                    # from ENGLISH
+    accent: str = ""                     # from ACCENTS
+    recognizer: str = "general"          # from RECOGNIZERS
 
     def validate(self) -> None:
         combo = keys.parse_key(self.key)
@@ -63,15 +83,28 @@ class Settings:
             raise ValueError(f"unknown model '{self.model}'")
         if self.english not in dict(ENGLISH):
             raise ValueError(f"unknown English variant '{self.english}'")
+        if self.accent not in dict(ACCENTS):
+            raise ValueError(f"unknown accent '{self.accent}'")
+        if self.recognizer not in {r[0] for r in RECOGNIZERS}:
+            raise ValueError(f"unknown speech recognition model '{self.recognizer}'")
         if combo is None and shortcut is None:
             raise ValueError("choose a dictation key or a shortcut, or you will have no way to dictate")
 
     def engine_args(self) -> list[str]:
+        return self.cleanup_args() + self.recognition_args()
+
+    def cleanup_args(self) -> list[str]:
         if self.style == "rules":
             return ["--cleanup", "rules"]
         model = {m[0]: m[2] for m in MODELS}[self.model]
         args = ["--style", self.style, "--model", model]
         return args + (["--english", self.english] if self.english else [])
+
+    def recognition_args(self) -> list[str]:
+        args = ["--language", self.accent] if self.accent else []
+        if self.recognizer != "general":
+            args += ["--asr-model", {r[0]: r[2] for r in RECOGNIZERS}[self.recognizer]]
+        return args
 
     def label(self) -> str:
         parts = []

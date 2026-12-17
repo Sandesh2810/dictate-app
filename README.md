@@ -13,6 +13,15 @@ the way you meant it. Windows 10 and 11.
   "I didn't went", "more better", "me and him are going", "discuss about" and "where is the
   room" questions are all put right. Sentences that are already correct, and casual speech
   ("gonna grab lunch, back in ten"), are left as they are.
+* **Spoken punctuation**: say "comma", "full stop", "question mark", "new line", "new
+  paragraph", "inverted comma ... inverted comma" (or "open quote ... close quote", "quote ...
+  unquote") and "open bracket ... close bracket", and you get the marks. Said as words ("put a
+  comma here", "in inverted commas", "the trial period", "colon cancer") they stay words.
+* **Heard right**: choose your accent (Indian, British, American, Australian, New Zealand) and,
+  for clinical and lab work, Deepgram's medical model. Your whole word list is checked after
+  each dictation: a word that sounds like one of your terms ("next era" for Nexura, "bracket
+  one" for BRCA1) is offered to Claude as a likely correction, so even a list of thousands of
+  names helps, not only the first 100 the recogniser can take.
 * **Your English**: British (Oxford and Cambridge spelling), Indian, American, Australian or
   Canadian. Words are respelled (color to colour), never swapped for other words.
 * **Voice snippets**: say "my email address" and Dictate types the address, or a whole
@@ -61,8 +70,9 @@ Keys are stored encrypted in Windows Credential Manager and never shown again af
 * **History** keeps every dictation, so nothing is lost if an app or the engine stops; copy any
   entry back out from there. You can clear it (with undo).
 * **Settings**: the dictation key, a shortcut, the cleanup style (grammar, light, or no AI), the
-  AI model (Best: Claude Sonnet 5.5, the default; or Cheapest: Claude Haiku 5.5), English
-  spelling, your word list of names and jargon, voice snippets, and starting with Windows.
+  AI model (Best: Claude Sonnet 5.5, the default; or Cheapest: Claude Haiku 5.5), your accent,
+  the speech recognition model (general or medical), English spelling, your word list of names
+  and jargon, voice snippets, and starting with Windows.
 
 ## Privacy
 
@@ -77,6 +87,8 @@ Dictate app (Python, app/dictate)               Speech engine (Python, engine/)
   key pressed   -> start ---------------------> opens a live Deepgram stream
   microphone    -> 16 kHz audio frames -------> streamed while you talk
   key released  -> end -----------------------> final transcript -> repeats removed in code
+                                                  -> spoken punctuation turned into marks
+                                                  -> sound-alike check against your word list
                                                   -> Claude cleanup and grammar pass
   types the text <- result <-------------------  (falls back to batch transcription and
                                                   rule-based cleanup if a service fails)

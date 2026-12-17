@@ -56,8 +56,11 @@ class DeepgramStream:
         if not HAVE_WEBSOCKETS:
             raise StreamError("the 'websockets' package is not installed")
         self.url = deepgram_ws_url(sample_rate, terms, model, language, dictation)
-        # The same request without keyterms, for the one case where Deepgram refuses them.
+        # The same request without keyterms, for the one case where Deepgram refuses them, and
+        # a last resort with the default model and no accent, should Deepgram refuse those.
         self.url_plain = deepgram_ws_url(sample_rate, None, model, language, dictation)
+        self.url_basic = deepgram_ws_url(sample_rate, None, None, None, dictation)
+        self.used_basic = False
         self.dropped_terms = False
         self.connect_timeout = connect_timeout
         self.on_interim = on_interim
@@ -117,10 +120,20 @@ class DeepgramStream:
                 # one that comes from the user is the word list. Dictate without it rather
                 # than lose the fast live path for every dictation.
                 status = getattr(getattr(e, "response", None), "status_code", None)
-                if status != 400 or self.url_plain == self.url:
+                if status != 400 or (self.url_plain == self.url and self.url_basic == self.url):
                     raise
-                self.dropped_terms = True
-                ws_cm = await self._open(self.url_plain, key)
+                ws_cm = None
+                if self.url_plain != self.url:
+                    try:
+                        ws_cm = await self._open(self.url_plain, key)
+                        self.dropped_terms = True
+                    except InvalidStatus as e2:
+                        s2 = getattr(getattr(e2, "response", None), "status_code", None)
+                        if s2 != 400 or self.url_basic == self.url_plain:
+                            raise
+                if ws_cm is None:
+                    ws_cm = await self._open(self.url_basic, key)
+                    self.used_basic = True
             async with ws_cm as ws:
                 self.connected_s = time.perf_counter() - self._t0
                 receiver = asyncio.create_task(self._receive(ws))

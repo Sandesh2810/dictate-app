@@ -569,6 +569,18 @@
             API key; the lower figure applies when dictations come within 5 minutes of each other.</span>
         </fieldset>
 
+        <label class="field">Your accent
+          <select id="accent"></select>
+          <span class="help">The speech recogniser uses a model trained on this accent, so names,
+            numbers and everyday words are heard correctly more often.</span>
+        </label>
+
+        <label class="field">Speech recognition model
+          <select id="recognizer"></select>
+          <span class="help">Medical knows drug, gene, test and anatomy names much better; use it
+            if you dictate clinical or lab work.</span>
+        </label>
+
         <label class="field">English spelling
           <select id="english"></select>
           <span class="help">Spelling only: words are respelled (color to colour), never swapped
@@ -786,6 +798,14 @@
       const o = document.createElement("option"); o.value = e.id; o.textContent = e.label;
       o.selected = e.id === (d.settings.english || ""); return o;
     }));
+    $("accent").replaceChildren(...(d.accents || []).map((e) => {
+      const o = document.createElement("option"); o.value = e.id; o.textContent = e.label;
+      o.selected = e.id === (d.settings.accent || ""); return o;
+    }));
+    $("recognizer").replaceChildren(...(d.recognizers || []).map((e) => {
+      const o = document.createElement("option"); o.value = e.id; o.textContent = e.label;
+      o.selected = e.id === (d.settings.recognizer || "general"); return o;
+    }));
     $("snippets").value = d.snippets ?? "";
     $("snippetsfile").textContent = d.snippets_file ?? "";
     $("words").value = d.words;
@@ -839,7 +859,7 @@
     $("save").disabled = true; $("msg").className = ""; $("msg").textContent = "Saving…";
     try {
       const label = await invoke("save_settings", {
-        settings: { key: $("key").value, shortcut: $("shortcut").value, style, model, english: $("english").value, mic_ready: $("micready").checked },
+        settings: { key: $("key").value, shortcut: $("shortcut").value, style, model, english: $("english").value, accent: $("accent").value, recognizer: $("recognizer").value, mic_ready: $("micready").checked },
         words: $("words").value,
         snippets: $("snippets").value,
         autostart: $("autostart").checked,

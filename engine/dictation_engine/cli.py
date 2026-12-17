@@ -50,6 +50,8 @@ def _config(args, sample_rate: int, terms: list[str]) -> EngineConfig:
         fallbacks=tuple(f for f in args.fallbacks.split(",") if f),
         cleanup=args.cleanup, style=args.style, english=args.english, llm_model=args.model,
         cleanup_budget_s=args.budget, finalize_timeout_s=args.finalize_timeout,
+        cleanup_budget_per_word_s=args.budget_per_word, asr_model=args.asr_model,
+        spoken_punctuation=not args.no_spoken_punctuation,
         retries=args.retries, llm_retries=args.llm_retries, save_failed_dir=args.save_failed,
     )
 
@@ -67,7 +69,13 @@ def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--fallbacks", default="deepgram,groq", help="batch providers to try, in order")
     p.add_argument("--retries", type=int, default=1, help="retries per batch provider on 429/5xx")
     p.add_argument("--finalize-timeout", type=float, default=2.5)
-    p.add_argument("--language")
+    p.add_argument("--language", help="Deepgram language/accent, e.g. en-IN, en-GB, en-US")
+    p.add_argument("--asr-model", help="Deepgram model, e.g. nova-3 or nova-3-medical "
+                   "(default: DEEPGRAM_MODEL or nova-3)")
+    p.add_argument("--budget-per-word", type=float, default=0.02,
+                   help="extra cleanup time per word, so long dictations are not cut short")
+    p.add_argument("--no-spoken-punctuation", action="store_true",
+                   help="leave 'comma', 'full stop', 'new line' etc. as words")
     p.add_argument("--dictation-commands", action="store_true",
                    help="Deepgram dictation mode: spoken 'comma', 'period', 'new line'")
     p.add_argument("--app", help="target app hint for the LLM, e.g. 'Slack' or 'email'")
