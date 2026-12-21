@@ -14,6 +14,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 CREATE_NO_WINDOW = 0x08000000
+_DROPPED_ENV = ("_API_KEY", "_BASE_URL", "_WS_URL")  # see Engine.ensure_running
 
 
 def frame(kind: bytes, payload: bytes = b"") -> bytes:
@@ -56,7 +57,11 @@ class Engine:
             if self.running():
                 return
             d = engine_dir()
-            child_env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
+            # Keys come only from Credential Manager, and the services' addresses are never taken
+            # from the user's environment: a stray ANTHROPIC_BASE_URL (set for some other tool)
+            # would send the key and every transcript to that server.
+            child_env = {k: v for k, v in os.environ.items()
+                         if not k.upper().endswith(_DROPPED_ENV)}
             child_env.update(env)
             child_env["DICTATION_EVAL_NO_DOTENV"] = "1"   # never pick up a stray .env file
             child_env["PYTHONPATH"] = str(d)              # ignored by the bundled Python (._pth)
