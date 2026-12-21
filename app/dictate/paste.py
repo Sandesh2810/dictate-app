@@ -154,7 +154,10 @@ def paste(text: str) -> None:
     finally:
         time.sleep(0.3)  # give the app time to read the clipboard before restoring it
         if previous is not None:
+            # Restore it as private too: it may be a password copied from a password manager,
+            # which kept it out of clipboard history; a plain restore would add it to Win+V
+            # history and the cloud clipboard. (If it was allowed there, it already is.)
             try:
-                set_text(previous)
+                set_text(previous, private=True)
             except OSError:
                 pass
