@@ -55,11 +55,13 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:REF_NAME
           if (-not $tag.StartsWith("v")) {
             $v = (Select-String -Path app\dictate\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
             $tag = "v$v"
           }
           $notes = "Unzip, then double-click Dictate.exe. Runs on python.org's signed Python, so Smart App Control allows it. See README.txt inside."
-          gh release create $tag (Get-ChildItem dist/*.zip).FullName --title "Dictate $tag" --notes $notes --target "${{ github.sha }}"
+          gh release create $tag (Get-ChildItem dist/*.zip).FullName --title "Dictate $tag" --notes $notes --target $env:SHA
