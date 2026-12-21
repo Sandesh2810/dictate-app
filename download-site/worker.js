@@ -2,7 +2,7 @@
 //
 //   /                              the download page (always shows the newest release)
 //   /download/Dictate-latest.zip   the newest GitHub release zip, streamed through this Worker
-//   /version.json                  {"version": "0.4.6", "file": "..."}
+//   /version.json                  {"version": "0.5.0", "file": "..."}
 //
 // Nothing is uploaded to Cloudflare: each request asks GitHub which release is newest
 // (cached for 10 minutes) and passes that release's zip through. Tagging a new release
@@ -12,7 +12,7 @@
 // `npx wrangler deploy download-site/worker.js --name dictate --compatibility-date 2025-09-01`.
 
 const REPO = "Sandesh2810/dictate-app";
-const FALLBACK_TAG = "v0.4.6";
+const FALLBACK_TAG = "v0.5.0";
 const TAG_RE = /^v\d+\.\d+\.\d+$/;
 
 async function latestTag(ctx) {
