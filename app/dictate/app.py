@@ -178,6 +178,11 @@ class App:
                 self.bar_hide_after(self.bar("done", "Nothing heard"), 900)
         elif t == "error":
             self.status("error", v.get("message") or "engine error")
+            # An error in place of a result (key already released): without this the bar stayed
+            # on "Fixing grammar…" and Settings kept saying a dictation was still running.
+            if self.in_flight and self.recorder is None:
+                self.in_flight = False
+                self.bar_hide_after(self.bar("error", "No text. See the Dictation tab"), 5000)
 
     def on_engine_exit(self) -> None:
         """The engine process ended. If that happened mid-dictation, keep what it heard."""
@@ -294,21 +299,23 @@ class App:
     def _paste_loop(self) -> None:
         while True:
             text = self.pastes.get()
+
+            def sent():
+                self.status("done", "pasted")
+                self.events.put(("call", lambda: self.bar_hide_after(self.bar("done", "Typed"), 500), None))
+
             try:
                 if paste.restore_target():   # a click on the bar may have taken focus
                     time.sleep(0.12)
                 log.info("pasting %d characters into %s; Alt releases masked so far: %s", len(text),
                          paste.describe_foreground(), getattr(self.hook, "alt_masked", "-"))
-                paste.paste(text)
-                self.status("done", "pasted")
-                ok = True
+                paste.paste(text, on_sent=sent)
             except OSError as e:
                 log.warning("paste failed: %s", e)
                 self.status("error", f"paste failed: {e}")
-                ok = False
-            self.events.put(("call", lambda ok=ok: self.bar_hide_after(
-                self.bar("done", "Typed") if ok else self.bar("error", "Couldn't type it. Copy it from History"),
-                500 if ok else 5000), None))
+                msg = ("Not typed. Press Ctrl+V to paste it" if isinstance(e, paste.LeftOnClipboard)
+                       else "Couldn't type it. Copy it from History")
+                self.events.put(("call", lambda msg=msg: self.bar_hide_after(self.bar("error", msg), 5000), None))
 
     # ---------------------------------------------------------------- the window's requests
     def api(self) -> dict:

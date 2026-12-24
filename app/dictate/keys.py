@@ -82,6 +82,16 @@ class KeyFilter:
     def _all_held(self) -> bool:
         return all(any(k in self.down for k in g) for g in self.combo.groups)
 
+    def forget_released(self, current: int, is_down) -> str | None:
+        """Drop keys whose release never reached the hook (Win+L, Ctrl+Alt+Del, an
+        administrator window). RELEASED if that ends a dictation."""
+        self.down = [k for k in self.down if k == current or is_down(k)]
+        if not self.active or self._all_held():
+            return None
+        self.active = False
+        cancelled, self.interrupted = self.interrupted, False
+        return None if cancelled else RELEASED
+
     def on_key(self, vk: int, down: bool, injected: bool) -> str | None:
         if injected or self.combo is None:
             return None  # our own Ctrl+V, or no dictation key

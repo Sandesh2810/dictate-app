@@ -41,6 +41,13 @@ class KeyHook:
                 mask = False
                 if self.lock.acquire(blocking=False):
                     try:
+                        if down and not injected:
+                            stale = self.key_filter.forget_released(kb.vkCode, W.key_down)
+                            if stale:
+                                self.events.put(("key", stale))
+                            self.shortcut_filter.mods_down = {
+                                k for k in self.shortcut_filter.mods_down
+                                if k == kb.vkCode or W.key_down(k)}
                         ev = self.key_filter.on_key(kb.vkCode, down, injected)
                         sev, swallow = self.shortcut_filter.on_key(kb.vkCode, down, injected)
                         held = self.shortcut_filter.mods_down  # every modifier physically down

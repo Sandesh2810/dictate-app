@@ -500,7 +500,9 @@ class HookAltReleaseTest(unittest.TestCase):
         h = hookmod.KeyHook(queue.Queue())
         h.configure(keys.parse_key("ctrlalt"), None)
         masked, results = [], []
-        orig = (hookmod.paste.release_alt_masked, W.CallNextHookEx)
+        orig = (hookmod.paste.release_alt_masked, W.CallNextHookEx, W.key_down)
+        held = set()
+        W.key_down = lambda vk: vk in held
         hookmod.paste.release_alt_masked = lambda vk, scan, flags: masked.append(vk) or True
         W.CallNextHookEx = lambda *a: 0
         try:
@@ -508,8 +510,9 @@ class HookAltReleaseTest(unittest.TestCase):
                 kb = W.KBDLLHOOKSTRUCT(vk, 0, 0, 0, 0)
                 msg = W.WM_KEYDOWN if down else W.WM_KEYUP
                 results.append(h._callback(W.HC_ACTION, msg, ctypes.addressof(kb)))
+                (held.add if down else held.discard)(vk)
         finally:
-            hookmod.paste.release_alt_masked, W.CallNextHookEx = orig
+            hookmod.paste.release_alt_masked, W.CallNextHookEx, W.key_down = orig
         events = []
         while not h.events.empty():
             events.append(h.events.get()[1])

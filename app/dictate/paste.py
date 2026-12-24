@@ -12,6 +12,15 @@ from ctypes import byref, sizeof
 
 from . import win32 as W
 
+# How long the dictation stays on the clipboard after Ctrl+V. A busy app (ChatGPT in a long chat)
+# reads the clipboard late; restoring too soon made it paste the old clipboard, or nothing.
+RESTORE_AFTER = 1.5
+
+
+class LeftOnClipboard(OSError):
+    """Nothing was typed, but the dictation is on the clipboard."""
+
+
 _target = None  # the window the user was typing in when the dictation started
 
 
@@ -133,31 +142,40 @@ def describe_foreground() -> str:
     return f"{os.path.basename(path)} ({W.class_name(h)}){'' if h == _target else ', not the window where dictation started'}"
 
 
-def wait_for_modifiers(timeout: float = 1.5) -> None:
+def wait_for_modifiers(timeout: float = 1.5) -> bool:
     """Alt, Shift or Win still held from the dictation key would turn Ctrl+V into another
-    shortcut: wait (briefly) until they are up."""
+    shortcut: wait (briefly) until they are up. False if one is still held."""
     end = time.monotonic() + timeout
-    while time.monotonic() < end and any(W.key_down(k) for k in (W.VK_MENU, W.VK_SHIFT, W.VK_LWIN, W.VK_RWIN)):
+    while any(W.key_down(k) for k in (W.VK_MENU, W.VK_SHIFT, W.VK_LWIN, W.VK_RWIN)):
+        if time.monotonic() >= end:
+            return False
         time.sleep(0.02)
+    return True
 
 
-def paste(text: str) -> None:
+def paste(text: str, on_sent=None) -> None:
+    """on_sent is called once Ctrl+V has gone, before the wait to restore the clipboard."""
     try:
         previous = get_text()
     except OSError:
         previous = None
     set_text(text, private=True)
+    ours = W.GetClipboardSequenceNumber()
     time.sleep(0.04)  # let the clipboard change settle
-    wait_for_modifiers()
+    if not wait_for_modifiers():
+        raise LeftOnClipboard("Alt, Shift or Windows is still held down")
     try:
         send_ctrl_v()
-    finally:
-        time.sleep(0.3)  # give the app time to read the clipboard before restoring it
-        if previous is not None:
-            # Restore it as private too: it may be a password copied from a password manager,
-            # which kept it out of clipboard history; a plain restore would add it to Win+V
-            # history and the cloud clipboard. (If it was allowed there, it already is.)
-            try:
-                set_text(previous, private=True)
-            except OSError:
-                pass
+    except OSError as e:
+        raise LeftOnClipboard(str(e)) from e
+    if on_sent:
+        on_sent()
+    time.sleep(RESTORE_AFTER)
+    # Restore only if nothing else was copied meanwhile. Restore as private too: it may be a
+    # password copied from a password manager, which kept it out of clipboard history; a plain
+    # restore would add it to Win+V history and the cloud clipboard.
+    if previous is not None and W.GetClipboardSequenceNumber() == ours:
+        try:
+            set_text(previous, private=True)
+        except OSError:
+            pass
